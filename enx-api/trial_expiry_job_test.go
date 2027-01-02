@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 )
 
 // startJob runs a periodic job in the background and stops it when the test
@@ -40,7 +40,7 @@ func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var rows int64
-		if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", "u-lapsed", credit.TypeExpire, -30).Count(&rows).Error; err != nil {
+		if err := db.Model(&schema.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", "u-lapsed", credit.TypeExpire, -30).Count(&rows).Error; err != nil {
 			t.Fatal(err)
 		}
 		if rows == 1 {
@@ -51,7 +51,7 @@ func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	var account sqlitex.CreditAccount
+	var account schema.CreditAccount
 	if err := db.Where("user_id = ?", "u-lapsed").First(&account).Error; err != nil || account.TrialBalance != 0 {
 		t.Fatalf("trial balance = %d, %v; want 0", account.TrialBalance, err)
 	}

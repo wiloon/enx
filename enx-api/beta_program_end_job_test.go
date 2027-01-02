@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/beta/adapters"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 )
 
 // The beta program end job sweeps as soon as it starts, without waiting for
@@ -17,9 +17,9 @@ func TestBetaProgramEndJobEndsAnOverdueProgramInItsStartupPass(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	endsAt := now.Add(-time.Hour).UnixMilli()
 	for _, row := range []any{
-		&sqlitex.User{Id: "u1", AuthSubject: "sub_u1", Email: "u1@example.com", Status: "active", CreatedAt: now},
-		&sqlitex.BetaProgram{Id: 1, Name: "Spring", JoinCredits: 100, CreatedAt: 1, EndsAt: &endsAt},
-		&sqlitex.BetaMembership{ProgramId: 1, UserId: "u1", CreditsGranted: 100, StartedAt: 1},
+		&schema.User{Id: "u1", AuthSubject: "sub_u1", Email: "u1@example.com", Status: "active", CreatedAt: now},
+		&schema.BetaProgram{Id: 1, Name: "Spring", JoinCredits: 100, CreatedAt: 1, EndsAt: &endsAt},
+		&schema.BetaMembership{ProgramId: 1, UserId: "u1", CreditsGranted: 100, StartedAt: 1},
 	} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -31,12 +31,12 @@ func TestBetaProgramEndJobEndsAnOverdueProgramInItsStartupPass(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		var m sqlitex.BetaMembership
+		var m schema.BetaMembership
 		if err := db.Where("user_id = ?", "u1").First(&m).Error; err != nil {
 			t.Fatal(err)
 		}
 		if m.EndedAt != nil {
-			var p sqlitex.BetaProgram
+			var p schema.BetaProgram
 			if err := db.First(&p, 1).Error; err != nil || p.EndedAt == nil || *p.EndedAt != endsAt || *m.EndedAt != endsAt || *m.EndReason != "program_ended" {
 				t.Fatalf("program %+v, membership %+v, %v; want both ended at ends_at", p, m, err)
 			}

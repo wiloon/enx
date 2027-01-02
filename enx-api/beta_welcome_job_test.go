@@ -8,8 +8,8 @@ import (
 
 	"enx-api/config"
 	"enx-api/email"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 )
 
 func TestBetaWelcomeJobStartup(t *testing.T) {
@@ -39,7 +39,7 @@ func checkWelcomeJobStartup(t *testing.T, cfg *config.Config, wantKey string) {
 	}))
 	t.Cleanup(resend.Close)
 	db := sqlitextest.Open(t)
-	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "sub_u1"}).Error; err != nil {
+	if err := db.Create(&schema.User{Id: "u1", AuthSubject: "sub_u1"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	sender := email.NewSenderAt(config.Resend{APIKey: "test", From: "test@example.com"}, resend.URL)

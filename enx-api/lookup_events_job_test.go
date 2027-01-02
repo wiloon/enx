@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"enx-api/repo"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
@@ -20,7 +21,7 @@ func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const retention = 31 // cutoff 2026-09-15 01:30; first full day 2026-09-16
 	ctx := context.Background()
-	for _, e := range []sqlitex.LookupEvent{
+	for _, e := range []schema.LookupEvent{
 		{UserID: "expiring", At: time.Date(2026, 9, 15, 0, 30, 0, 0, time.UTC).UnixMilli(), Outcome: "allowed"},
 		{UserID: "kept", At: time.Date(2026, 9, 16, 9, 0, 0, 0, time.UTC).UnixMilli(), Outcome: "allowed"},
 	} {
@@ -54,7 +55,7 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const retention = 31 // the window starts 2026-09-15 01:30
 	for _, day := range []string{"2026-09-14", "2026-09-15", "2026-10-16"} {
-		if err := db.Create(&sqlitex.DictionaryQuotaUsage{UserID: "u1", UTCDay: day, Used: 1}).Error; err != nil {
+		if err := db.Create(&schema.DictionaryQuotaUsage{UserID: "u1", UTCDay: day, Used: 1}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,7 +63,7 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 	runStatsJobs(context.Background(), db, now, time.Hour, retention, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
 	var days []string
-	db.Model(&sqlitex.DictionaryQuotaUsage{}).Order("utc_day").Pluck("utc_day", &days)
+	db.Model(&schema.DictionaryQuotaUsage{}).Order("utc_day").Pluck("utc_day", &days)
 	if len(days) != 2 || days[0] != "2026-09-15" || days[1] != "2026-10-16" {
 		t.Fatalf("days left %v, want [2026-09-15 2026-10-16]", days)
 	}
@@ -74,7 +75,7 @@ func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
 	db := sqlitextest.Open(t)
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const ttl = 24 * time.Hour
-	for _, r := range []sqlitex.StatsIngestLog{
+	for _, r := range []schema.StatsIngestLog{
 		{ClientEventID: "expired", UserID: "u1", CreatedAt: now.Add(-ttl - time.Minute).UnixMilli()},
 		{ClientEventID: "fresh", UserID: "u1", CreatedAt: now.Add(-ttl + time.Minute).UnixMilli()},
 	} {
@@ -86,7 +87,7 @@ func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
 	runStatsJobs(context.Background(), db, now, ttl, 31, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
 	var left []string
-	if err := db.Model(&sqlitex.StatsIngestLog{}).Order("client_event_id").Pluck("client_event_id", &left).Error; err != nil {
+	if err := db.Model(&schema.StatsIngestLog{}).Order("client_event_id").Pluck("client_event_id", &left).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(left) != 1 || left[0] != "fresh" {
@@ -100,7 +101,7 @@ func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
 func TestStatsJobRollsUpAnonymousDeviceUsage(t *testing.T) {
 	db := sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
-	for _, r := range []sqlitex.AnonymousDeviceUsage{
+	for _, r := range []schema.AnonymousDeviceUsage{
 		{DeviceHash: "h1", UTCDay: "2026-10-15", Used: 2},
 		{DeviceHash: "h2", UTCDay: "2026-10-15", Used: 5},
 		{DeviceHash: "h1", UTCDay: "2026-10-16", Used: 1},
@@ -110,19 +111,19 @@ func TestStatsJobRollsUpAnonymousDeviceUsage(t *testing.T) {
 		}
 	}
 	// The active-users rollup fails, so runLookupEventJob returns early.
-	if err := db.Migrator().DropTable(&sqlitex.LookupEvent{}); err != nil {
+	if err := db.Migrator().DropTable(&schema.LookupEvent{}); err != nil {
 		t.Fatal(err)
 	}
 
 	runStatsJobs(context.Background(), db, now, time.Hour, 31, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
-	var got []sqlitex.AnonymousLookupsDay
+	var got []schema.AnonymousLookupsDay
 	db.Find(&got)
-	if len(got) != 1 || got[0] != (sqlitex.AnonymousLookupsDay{UTCDay: "2026-10-15", Devices: 2, Lookups: 7}) {
+	if len(got) != 1 || got[0] != (schema.AnonymousLookupsDay{UTCDay: "2026-10-15", Devices: 2, Lookups: 7}) {
 		t.Fatalf("aggregate rows %+v, want 2026-10-15: 2 devices, 7 lookups", got)
 	}
 	var days []string
-	db.Model(&sqlitex.AnonymousDeviceUsage{}).Pluck("utc_day", &days)
+	db.Model(&schema.AnonymousDeviceUsage{}).Pluck("utc_day", &days)
 	if len(days) != 1 || days[0] != "2026-10-16" {
 		t.Fatalf("device rows left for %v, want only today's", days)
 	}

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/reader"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 )
 
 // ADR-022 Option A1: the cleanup job purges once as soon as it starts, so a
@@ -16,14 +16,14 @@ func TestReaderDocumentCleanupPurgesExpiredDocumentsOnStart(t *testing.T) {
 	db := sqlitextest.Open(t)
 	now := time.Now()
 	for id, expiresAt := range map[string]time.Time{"expired": now.Add(-time.Hour), "live": now.Add(time.Hour)} {
-		row := sqlitex.ReaderDocument{ID: id, UserID: "u1", Content: "text", ExpiresAt: expiresAt.UnixMilli()}
+		row := schema.ReaderDocument{ID: id, UserID: "u1", Content: "text", ExpiresAt: expiresAt.UnixMilli()}
 		if err := db.Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	ids := func() (ids []string) {
 		t.Helper()
-		if err := db.Model(&sqlitex.ReaderDocument{}).Order("id").Pluck("id", &ids).Error; err != nil {
+		if err := db.Model(&schema.ReaderDocument{}).Order("id").Pluck("id", &ids).Error; err != nil {
 			t.Fatal(err)
 		}
 		return ids
