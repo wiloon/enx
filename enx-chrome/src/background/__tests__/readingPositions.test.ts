@@ -854,6 +854,12 @@ describe('pinned sentences', () => {
     expect(local[KEY_A]).toEqual(before)
   })
 
+  it('acknowledges pinnedExcerptInvalidated', async () => {
+    expect(
+      await send({ type: 'pinnedExcerptInvalidated', captureId: 'capture-1' }, 1, panelSender)
+    ).toEqual({ success: true })
+  })
+
 })
 
 describe('sentence pin retry from the side panel', () => {
