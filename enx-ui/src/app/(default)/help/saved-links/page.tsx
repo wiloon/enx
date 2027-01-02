@@ -49,12 +49,17 @@ export default function SavedLinksHelpPage() {
 
       <section aria-labelledby="open-and-remove" className="space-y-4">
         <h2 id="open-and-remove" className="text-xl font-semibold">
-          Open or remove a saved link
+          Open, rename, or remove a saved link
         </h2>
         <ul className="list-disc space-y-3 pl-5">
           <li>
             Open a saved link by clicking its title, or the address shown when
             it has no title.
+          </li>
+          <li>
+            Rename a saved link with the pencil button in its row, edit the
+            title, and press Enter or click <strong>Save</strong> (press Escape
+            or click <strong>Cancel</strong> to discard changes).
           </li>
           <li>
             Remove a saved link with the trash button in its row, or open the

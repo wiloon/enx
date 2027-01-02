@@ -37,6 +37,11 @@ it('explains how to save, find, open and remove links', () => {
     /address shown when it has no title/i
   )
 
+  // Rename instructions
+  expect(screen.getByText(/pencil button/i)).toHaveTextContent(
+    /Enter.*Save.*Escape.*Cancel/i
+  )
+
   // Remove instructions
   expect(screen.getByText(/trash button/i)).toHaveTextContent(/Remove/)
 })

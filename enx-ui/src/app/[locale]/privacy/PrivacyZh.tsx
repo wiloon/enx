@@ -302,7 +302,7 @@ export default function PrivacyPolicyZhPage() {
           <code>utm_source</code>）会被去掉。我们不保存页面的正文。
           我们的应用没有任何界面能让你以外的人浏览你的收藏列表。你可以在
           {L.websiteDomain} 的「收藏的链接」（{AppDestinations.savedPages}）
-          页面编辑或删除任何一个收藏，删除之前它会一直保留。
+          页面修改收藏链接的标题或删除它，在删除它（或注销账号）之前它会一直保留。
           你只是读过、没有点「保存」的页面，我们这边不会留下任何记录
           {cn
             ? ''
