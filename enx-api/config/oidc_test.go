@@ -217,3 +217,173 @@ func TestInvalidAuthProvider(t *testing.T) {
 		}
 	}
 }
+
+func setLogtoBaseEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("AUTH_PROVIDER", "logto")
+	t.Setenv("OIDC_ISSUER", "https://logto.example/oidc")
+	t.Setenv("OIDC_JWKS_URL", "https://logto.example/oidc/jwks")
+	t.Setenv("OIDC_AUDIENCE", "https://api.example")
+	t.Setenv("OIDC_ALLOWED_SIGNING_ALGORITHMS", "ES384")
+	t.Setenv("OIDC_AUTHORIZED_PARTIES", "app-id")
+	t.Setenv("OIDC_AUTHORIZED_PARTY_CLAIM", "client_id")
+	t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+}
+
+func TestLogtoManagementConfiguration(t *testing.T) {
+	baseEnv := func(t *testing.T) {
+		t.Helper()
+		isolate(t)
+		setLogtoBaseEnv(t)
+	}
+
+	t.Run("all set in wechat mode", func(t *testing.T) {
+		baseEnv(t)
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
+		t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")
+		cfg, err := Load("")
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if !cfg.LogtoManagement.Enabled() || cfg.LogtoManagement.ClientID != "m2m-id" ||
+			cfg.LogtoManagement.ClientSecret.Reveal() != "m2m-secret" ||
+			cfg.LogtoManagement.Resource != "https://default.logto.app/api" {
+			t.Fatalf("unexpected LogtoManagement: %+v", cfg.LogtoManagement)
+		}
+		if cfg.LogtoManagement.ClientSecret.String() != redacted {
+			t.Fatalf("secret not redacted: %q", cfg.LogtoManagement.ClientSecret.String())
+		}
+	})
+
+	t.Run("development-email keyless without management still starts", func(t *testing.T) {
+		baseEnv(t)
+		t.Setenv("ACCOUNT_TRIAL_IDENTITY_MODE", "development-email")
+		t.Setenv("ENX_DEV_MODE", "true")
+		t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "")
+		if _, err := Load(""); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+	})
+
+	t.Run("development-email with management requires ACCOUNT_EMAIL_HMAC_KEY", func(t *testing.T) {
+		baseEnv(t)
+		t.Setenv("ACCOUNT_TRIAL_IDENTITY_MODE", "development-email")
+		t.Setenv("ENX_DEV_MODE", "true")
+		t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "")
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
+		t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")
+		if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "ACCOUNT_EMAIL_HMAC_KEY") {
+			t.Fatalf("Load = %v, want error naming ACCOUNT_EMAIL_HMAC_KEY", err)
+		}
+		t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+		if _, err := Load(""); err != nil {
+			t.Fatalf("Load with key: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		id       string
+		secret   string
+		resource string
+		want     []string
+	}{
+		{"only client id", "m2m-id", "", "", []string{"LOGTO_MANAGEMENT_CLIENT_SECRET", "LOGTO_MANAGEMENT_RESOURCE"}},
+		{"only client secret", "", "m2m-secret", "", []string{"LOGTO_MANAGEMENT_CLIENT_ID", "LOGTO_MANAGEMENT_RESOURCE"}},
+		{"only resource", "", "", "https://default.logto.app/api", []string{"LOGTO_MANAGEMENT_CLIENT_ID", "LOGTO_MANAGEMENT_CLIENT_SECRET"}},
+		{"missing resource", "m2m-id", "m2m-secret", "", []string{"LOGTO_MANAGEMENT_RESOURCE"}},
+		{"missing secret", "m2m-id", "", "https://default.logto.app/api", []string{"LOGTO_MANAGEMENT_CLIENT_SECRET"}},
+		{"missing client id", "", "m2m-secret", "https://default.logto.app/api", []string{"LOGTO_MANAGEMENT_CLIENT_ID"}},
+		{"blank client id", "   ", "m2m-secret", "https://default.logto.app/api", []string{"LOGTO_MANAGEMENT_CLIENT_ID"}},
+		{"padded client secret", "m2m-id", " m2m-secret ", "https://default.logto.app/api", []string{"LOGTO_MANAGEMENT_CLIENT_SECRET"}},
+		{"invalid resource url", "m2m-id", "m2m-secret", "not-a-url", []string{"LOGTO_MANAGEMENT_RESOURCE"}},
+		{"resource with query", "m2m-id", "m2m-secret", "https://default.logto.app/api?x=1", []string{"LOGTO_MANAGEMENT_RESOURCE"}},
+	} {
+		t.Run("incomplete_or_invalid/"+tc.name, func(t *testing.T) {
+			baseEnv(t)
+			t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", tc.id)
+			t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", tc.secret)
+			t.Setenv("LOGTO_MANAGEMENT_RESOURCE", tc.resource)
+			_, err := Load("")
+			if err == nil {
+				t.Fatalf("accepted invalid Logto management config")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not name %s", err.Error(), w)
+				}
+			}
+		})
+	}
+
+	t.Run("issuer validation enforces https, loopback-only dev http, and clean /oidc path", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			issuer string
+			dev    bool
+			wantOK bool
+		}{
+			{"non-/oidc path", "https://logto.example/custom", false, false},
+			{"trailing empty query", "https://logto.example/oidc?", false, false},
+			{"trailing empty fragment", "https://logto.example/oidc#", false, false},
+			{"https trailing slash", "https://logto.example/oidc/", false, true},
+			{"non-loopback http in prod", "http://logto.example/oidc", false, false},
+			{"non-loopback http in dev", "http://logto.example/oidc", true, false},
+			{"loopback ipv4 http in prod", "http://127.0.0.1:3001/oidc", false, false},
+			{"loopback ipv4 http in dev", "http://127.0.0.1:3001/oidc", true, true},
+			{"localhost http in dev", "http://localhost:3001/oidc", true, true},
+			{"loopback ipv6 http in dev", "http://[::1]:3001/oidc", true, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				baseEnv(t)
+				t.Setenv("OIDC_ISSUER", tc.issuer)
+				t.Setenv("ENX_DEV_MODE", strconv.FormatBool(tc.dev))
+				t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+				t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
+				t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")
+				_, err := Load("")
+				if (err == nil) != tc.wantOK {
+					t.Fatalf("Load(%q, dev=%v) err = %v, wantOK = %v", tc.issuer, tc.dev, err, tc.wantOK)
+				}
+				if !tc.wantOK && !strings.Contains(err.Error(), "OIDC_ISSUER") {
+					t.Errorf("error %q does not name OIDC_ISSUER", err.Error())
+				}
+			})
+		}
+	})
+
+	t.Run("subject claim must be sub when management is set", func(t *testing.T) {
+		baseEnv(t)
+		t.Setenv("OIDC_SUBJECT_CLAIM", "custom_uid")
+		if _, err := Load(""); err != nil {
+			t.Fatalf("custom subject claim without management should load: %v", err)
+		}
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
+		t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")
+		if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "OIDC_SUBJECT_CLAIM") {
+			t.Fatalf("Load = %v, want error naming OIDC_SUBJECT_CLAIM", err)
+		}
+	})
+
+	t.Run("ResolveLogtoManagementEndpoints builds URLs from parsed path", func(t *testing.T) {
+		tok, api, err := ResolveLogtoManagementEndpoints("https://logto.example/tenant/oidc/", false)
+		if err != nil {
+			t.Fatalf("ResolveLogtoManagementEndpoints: %v", err)
+		}
+		if tok != "https://logto.example/tenant/oidc/token" || api != "https://logto.example/tenant/api" {
+			t.Fatalf("got (%q, %q)", tok, api)
+		}
+	})
+
+	t.Run("rejected in clerk mode", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("AUTH_PROVIDER", "clerk")
+		t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+		if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "AUTH_PROVIDER") {
+			t.Fatalf("Load = %v, want error naming AUTH_PROVIDER", err)
+		}
+	})
+}

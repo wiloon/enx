@@ -94,7 +94,7 @@ type TrialGrants interface {
 	Delete(ctx context.Context, emailHMAC string) error
 }
 
-// ExternalIdentity is the external IdP account API (Clerk today; Logto later).
+// ExternalIdentity is the external IdP account API (Clerk or Logto).
 type ExternalIdentity interface {
 	// DeleteUser deletes the IdP user and with it all their sessions. A
 	// user the IdP no longer has counts as deleted.
@@ -104,6 +104,29 @@ type ExternalIdentity interface {
 	EnableUser(ctx context.Context, authSubject string) error
 	// RevokeSessions signs the user out on every device.
 	RevokeSessions(ctx context.Context, authSubject string) error
+}
+
+// ExternalCapabilities reports which lifecycle actions an ExternalIdentity
+// supports. Backends that do not implement CapabilityReporter are treated as
+// supporting all four actions.
+type ExternalCapabilities struct {
+	Delete         bool
+	Disable        bool
+	Enable         bool
+	RevokeSessions bool
+}
+
+// CapabilityReporter is optionally implemented by an ExternalIdentity whose
+// actions are rolled out incrementally.
+type CapabilityReporter interface {
+	Capabilities() ExternalCapabilities
+}
+
+// CutoffSessionRevoker is optionally implemented by an ExternalIdentity whose
+// session revocation returns an issuer-aligned Unix-second cutoff for ADR-172
+// local token invalidation.
+type CutoffSessionRevoker interface {
+	RevokeSessionsWithCutoff(ctx context.Context, authSubject string) (int64, error)
 }
 
 // Subscriptions answers whether a user's subscription will renew.

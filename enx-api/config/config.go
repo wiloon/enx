@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -43,6 +44,7 @@ type Config struct {
 	App               App               `mapstructure:"app"`
 	Clerk             Clerk             `mapstructure:"clerk"`
 	OIDC              OIDC              `mapstructure:"oidc"`
+	LogtoManagement   LogtoManagement   `mapstructure:"logto-management"`
 	Admin             Admin             `mapstructure:"admin"`
 	Account           Account           `mapstructure:"account"`
 	SentenceTranslate SentenceTranslate `mapstructure:"sentence-translate"`
@@ -290,6 +292,108 @@ func (c Clerk) validate() []error {
 		errs = append(errs, errors.New("config: clerk.secret-key is an sk_test_ key but clerk.issuer is a production instance; want sk_live_"))
 	case !production && !strings.HasPrefix(key, test):
 		errs = append(errs, errors.New("config: clerk.secret-key is an sk_live_ key but clerk.issuer is a development instance; want sk_test_"))
+	}
+	return errs
+}
+
+// LogtoManagement configures server-only Logto Management API access for the
+// tenant of the configured OIDC issuer. All three fields must be set together
+// (or all left unset).
+type LogtoManagement struct {
+	ClientID     string `mapstructure:"client-id"`
+	ClientSecret Secret `mapstructure:"client-secret"`
+	Resource     string `mapstructure:"resource"`
+}
+
+// Enabled reports whether any Logto Management API setting is set.
+func (m LogtoManagement) Enabled() bool {
+	return m.ClientID != "" || m.ClientSecret != "" || m.Resource != ""
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// ResolveLogtoManagementEndpoints validates a Logto OIDC issuer URL and derives
+// the token and Management API base URLs from the parsed URL. Production
+// deployments require HTTPS; HTTP is permitted only on loopback hosts when
+// allowLoopbackHTTP is true (local development).
+func ResolveLogtoManagementEndpoints(issuer string, allowLoopbackHTTP bool) (tokenURL, apiBaseURL string, err error) {
+	if strings.TrimSpace(issuer) != issuer {
+		return "", "", errors.New("issuer must not have leading or trailing whitespace")
+	}
+	if strings.ContainsAny(issuer, "?#") {
+		return "", "", errors.New("issuer must not contain a query or fragment")
+	}
+	u, err := url.Parse(issuer)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", errors.New("issuer must be an absolute URL without credentials, query or fragment")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !allowLoopbackHTTP || !isLoopbackHost(u.Hostname()) {
+			return "", "", errors.New("issuer must use https (http is allowed only on loopback hosts in dev mode)")
+		}
+	default:
+		return "", "", errors.New("issuer must use https")
+	}
+	trimmedPath := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(trimmedPath, "/oidc") {
+		return "", "", errors.New("issuer path must end in /oidc")
+	}
+	tokenU := *u
+	tokenU.Path = trimmedPath + "/token"
+	tokenU.RawPath = ""
+	apiU := *u
+	apiU.Path = strings.TrimSuffix(trimmedPath, "/oidc") + "/api"
+	apiU.RawPath = ""
+	return tokenU.String(), apiU.String(), nil
+}
+
+func (c *Config) validateLogtoManagement() []error {
+	m := c.LogtoManagement
+	if !m.Enabled() {
+		return nil
+	}
+	var errs []error
+	if c.AuthProvider != "logto" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_* requires AUTH_PROVIDER=logto"))
+	}
+	if strings.TrimSpace(m.ClientID) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_ID is required when Logto management is configured"))
+	} else if strings.TrimSpace(m.ClientID) != m.ClientID {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_ID must not have leading or trailing whitespace"))
+	}
+	secret := m.ClientSecret.Reveal()
+	if strings.TrimSpace(secret) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_SECRET is required when Logto management is configured"))
+	} else if strings.TrimSpace(secret) != secret {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_SECRET must not have leading or trailing whitespace"))
+	}
+	if strings.TrimSpace(m.Resource) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE is required when Logto management is configured"))
+	} else if strings.TrimSpace(m.Resource) != m.Resource {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must not have leading or trailing whitespace"))
+	} else {
+		u, err := url.Parse(m.Resource)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+			u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(m.Resource, "?#") {
+			errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must be an absolute HTTP(S) URL"))
+		}
+	}
+	if strings.TrimSpace(c.Account.EmailHMACKey.Reveal()) == "" {
+		errs = append(errs, errors.New("config: ACCOUNT_EMAIL_HMAC_KEY is required when Logto management is configured"))
+	}
+	if c.OIDC.SubjectClaim != "sub" {
+		errs = append(errs, errors.New("config: OIDC_SUBJECT_CLAIM must be sub when Logto management is configured"))
+	}
+	if _, _, err := ResolveLogtoManagementEndpoints(c.OIDC.Issuer, c.Enx.DevMode); err != nil {
+		errs = append(errs, fmt.Errorf("config: OIDC_ISSUER is invalid for Logto management: %w", err))
 	}
 	return errs
 }
@@ -1020,6 +1124,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
 	errs = append(errs, c.validateTrialIdentityMode())
+	errs = append(errs, c.validateLogtoManagement()...)
 	switch c.Account.ProvisioningMode {
 	case ProvisioningLegacy, ProvisioningExplicitOnly:
 	default:
@@ -1241,6 +1346,9 @@ var envBindings = map[string]string{
 	"oidc.email-claim":                "OIDC_EMAIL_CLAIM",
 	"oidc.name-claim":                 "OIDC_NAME_CLAIM",
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
+	"logto-management.client-id":      "LOGTO_MANAGEMENT_CLIENT_ID",
+	"logto-management.client-secret":  "LOGTO_MANAGEMENT_CLIENT_SECRET",
+	"logto-management.resource":       "LOGTO_MANAGEMENT_RESOURCE",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
 	"account.email-hmac-key":                    "ACCOUNT_EMAIL_HMAC_KEY",
 	"account.trial-identity-mode":               "ACCOUNT_TRIAL_IDENTITY_MODE",

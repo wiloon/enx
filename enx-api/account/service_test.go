@@ -261,3 +261,128 @@ func TestWithoutClerkEveryActionIsNotConfigured(t *testing.T) {
 		t.Fatal("nothing may change without Clerk")
 	}
 }
+
+type fakeRevokeOnlyBackend struct {
+	fakeClerk
+	cutoff int64
+}
+
+func (f *fakeRevokeOnlyBackend) Capabilities() ExternalCapabilities {
+	return ExternalCapabilities{RevokeSessions: true}
+}
+
+func (f *fakeRevokeOnlyBackend) RevokeSessionsWithCutoff(_ context.Context, id string) (int64, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+	f.revoked = append(f.revoked, id)
+	return f.cutoff, nil
+}
+
+type fakeCutoffStore struct {
+	cutoffs map[string]int64
+	err     error
+}
+
+func (s *fakeCutoffStore) AdvanceTokensRevokedAt(_ context.Context, userID string, cutoffUnix int64) error {
+	if s.err != nil {
+		return s.err
+	}
+	if s.cutoffs == nil {
+		s.cutoffs = map[string]int64{}
+	}
+	s.cutoffs[userID] = cutoffUnix
+	return nil
+}
+
+type panicCoordinator struct{}
+
+func (panicCoordinator) Acquire(context.Context, User, DeleteOptions, time.Time) (DeletionAttempt, error) {
+	panic("coordinator Acquire must not be called when delete is not configured")
+}
+func (panicCoordinator) Prepare(context.Context, DeletionAttempt, string, time.Time) error {
+	panic("coordinator Prepare must not be called when delete is not configured")
+}
+func (panicCoordinator) Release(context.Context, DeletionAttempt, time.Time) error { return nil }
+func (panicCoordinator) Complete(context.Context, DeletionAttempt, time.Time) error {
+	return nil
+}
+
+func TestRevokeOnlyBackendBlocksOtherActionsAndPersistsCutoff(t *testing.T) {
+	store := newFakeStore(alice, admin)
+	backend := &fakeRevokeOnlyBackend{cutoff: 1700000500}
+	cutoffs := &fakeCutoffStore{}
+	svc := NewService(store, store, backend, fakeSubscriptions{}, fakeAdmins{admin.AuthSubject},
+		NewEmailHMAC("k"), func() time.Time { return testNow }).
+		WithDeletionCoordinator(panicCoordinator{}).
+		WithTokenRevocationStore(cutoffs)
+
+	for name, err := range map[string]error{
+		"own delete":   svc.DeleteOwn(context.Background(), alice.ID, "DELETE"),
+		"admin delete": svc.Delete(context.Background(), alice.ID, DeleteOptions{}),
+		"delete admin": svc.Delete(context.Background(), admin.ID, DeleteOptions{}),
+		"disable":      svc.Disable(context.Background(), alice.ID),
+		"enable":       svc.Enable(context.Background(), alice.ID),
+	} {
+		if !errors.Is(err, ErrNotConfigured) {
+			t.Errorf("%s: err = %v, want ErrNotConfigured", name, err)
+		}
+	}
+	if store.users[alice.ID].Status != StatusActive || len(store.grants) != 0 {
+		t.Fatalf("unavailable actions mutated local state: status=%q grants=%v", store.users[alice.ID].Status, store.grants)
+	}
+
+	if err := svc.RevokeSessions(context.Background(), alice.ID); err != nil {
+		t.Fatalf("RevokeSessions: %v", err)
+	}
+	if len(backend.revoked) != 1 || backend.revoked[0] != alice.AuthSubject {
+		t.Fatalf("revoked = %v, want [%s]", backend.revoked, alice.AuthSubject)
+	}
+	if cutoffs.cutoffs[alice.ID] != 1700000500 {
+		t.Fatalf("cutoff = %d, want 1700000500", cutoffs.cutoffs[alice.ID])
+	}
+	if store.users[alice.ID].Status != StatusActive {
+		t.Fatalf("status = %q, want active", store.users[alice.ID].Status)
+	}
+}
+
+func TestRevokeSessionsWithCutoffFailurePaths(t *testing.T) {
+	t.Run("missing cutoff store fails before calling backend", func(t *testing.T) {
+		store := newFakeStore(alice)
+		backend := &fakeRevokeOnlyBackend{cutoff: 1700000500}
+		svc := NewService(store, store, backend, fakeSubscriptions{}, fakeAdmins{}, NewEmailHMAC("k"),
+			func() time.Time { return testNow })
+		if err := svc.RevokeSessions(context.Background(), alice.ID); err == nil {
+			t.Fatal("expected error when token revocation store is missing")
+		}
+		if len(backend.revoked) != 0 {
+			t.Fatalf("backend called despite missing store: %v", backend.revoked)
+		}
+	})
+
+	t.Run("backend failure does not store cutoff", func(t *testing.T) {
+		store := newFakeStore(alice)
+		backend := &fakeRevokeOnlyBackend{fakeClerk: fakeClerk{err: errClerkDown}, cutoff: 1700000500}
+		cutoffs := &fakeCutoffStore{}
+		svc := NewService(store, store, backend, fakeSubscriptions{}, fakeAdmins{}, NewEmailHMAC("k"),
+			func() time.Time { return testNow }).WithTokenRevocationStore(cutoffs)
+		if err := svc.RevokeSessions(context.Background(), alice.ID); !errors.Is(err, errClerkDown) {
+			t.Fatalf("err = %v, want %v", err, errClerkDown)
+		}
+		if len(cutoffs.cutoffs) != 0 {
+			t.Fatalf("cutoff stored on backend failure: %v", cutoffs.cutoffs)
+		}
+	})
+
+	t.Run("cutoff store failure returns error", func(t *testing.T) {
+		store := newFakeStore(alice)
+		backend := &fakeRevokeOnlyBackend{cutoff: 1700000500}
+		storeErr := errors.New("sqlite locked")
+		cutoffs := &fakeCutoffStore{err: storeErr}
+		svc := NewService(store, store, backend, fakeSubscriptions{}, fakeAdmins{}, NewEmailHMAC("k"),
+			func() time.Time { return testNow }).WithTokenRevocationStore(cutoffs)
+		if err := svc.RevokeSessions(context.Background(), alice.ID); !errors.Is(err, storeErr) {
+			t.Fatalf("err = %v, want %v", err, storeErr)
+		}
+	})
+}

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,15 +11,16 @@ import (
 
 // Service holds the account rules.
 type Service struct {
-	users       Users
-	grants      TrialGrants
-	clerk       ExternalIdentity
-	subs        Subscriptions
-	deletion    DeletionChecker
-	coordinator DeletionCoordinator
-	admins      Admins
-	hasher      Hasher
-	now         Clock
+	users            Users
+	grants           TrialGrants
+	clerk            ExternalIdentity
+	tokenRevocations TokenRevocationStore
+	subs             Subscriptions
+	deletion         DeletionChecker
+	coordinator      DeletionCoordinator
+	admins           Admins
+	hasher           Hasher
+	now              Clock
 }
 
 // NewService builds the service. clerk is nil when CLERK_SECRET_KEY is not
@@ -31,6 +33,12 @@ func NewService(users Users, grants TrialGrants, clerk ExternalIdentity, subs Su
 // WithDeletionChecker selects the cutover deletion check.
 func (s *Service) WithDeletionChecker(checker DeletionChecker) *Service {
 	s.deletion = checker
+	return s
+}
+
+// WithTokenRevocationStore selects the durable ADR-172 token cutoff store.
+func (s *Service) WithTokenRevocationStore(store TokenRevocationStore) *Service {
+	s.tokenRevocations = store
 	return s
 }
 
@@ -47,7 +55,7 @@ type DeleteOptions struct {
 // from both ends, the same rule as the UI; strings.TrimSpace would also trim
 // U+0085 and U+00A0.
 func (s *Service) DeleteOwn(ctx context.Context, userID, confirmation string) error {
-	u, err := s.target(ctx, userID)
+	u, err := s.target(ctx, userID, func(c ExternalCapabilities) bool { return c.Delete })
 	if err != nil {
 		return err
 	}
@@ -59,7 +67,7 @@ func (s *Service) DeleteOwn(ctx context.Context, userID, confirmation string) er
 
 // Delete is the admin deleting an account.
 func (s *Service) Delete(ctx context.Context, userID string, opts DeleteOptions) error {
-	u, err := s.target(ctx, userID)
+	u, err := s.target(ctx, userID, func(c ExternalCapabilities) bool { return c.Delete })
 	if err != nil {
 		return err
 	}
@@ -106,7 +114,7 @@ func (s *Service) delete(ctx context.Context, u User, opts DeleteOptions) error 
 // so it is signed out and cannot sign in again. The local status is set
 // first, so a failed Clerk call still leaves the account blocked.
 func (s *Service) Disable(ctx context.Context, userID string) error {
-	u, err := s.target(ctx, userID)
+	u, err := s.target(ctx, userID, func(c ExternalCapabilities) bool { return c.Disable })
 	if err != nil {
 		return err
 	}
@@ -124,7 +132,7 @@ func (s *Service) Disable(ctx context.Context, userID string) error {
 
 // Enable lifts a Disable: Clerk unban, then the local status back to active.
 func (s *Service) Enable(ctx context.Context, userID string) error {
-	u, err := s.target(ctx, userID)
+	u, err := s.target(ctx, userID, func(c ExternalCapabilities) bool { return c.Enable })
 	if err != nil {
 		return err
 	}
@@ -137,9 +145,25 @@ func (s *Service) Enable(ctx context.Context, userID string) error {
 // RevokeSessions signs the user out on every device; the account stays as
 // it is and they can sign in again (ADR-062 Decision 6).
 func (s *Service) RevokeSessions(ctx context.Context, userID string) error {
-	u, err := s.target(ctx, userID)
+	u, err := s.target(ctx, userID, func(c ExternalCapabilities) bool { return c.RevokeSessions })
 	if err != nil {
 		return err
+	}
+	if revoker, ok := s.clerk.(CutoffSessionRevoker); ok {
+		if s.tokenRevocations == nil {
+			return errors.New("account: token revocation store is not configured")
+		}
+		cutoff, err := revoker.RevokeSessionsWithCutoff(ctx, u.AuthSubject)
+		if err != nil {
+			return fmt.Errorf("account: revoke sessions: %w", err)
+		}
+		if cutoff <= 0 {
+			return errors.New("account: revoke sessions: invalid cutoff")
+		}
+		if err := s.tokenRevocations.AdvanceTokensRevokedAt(ctx, u.ID, cutoff); err != nil {
+			return fmt.Errorf("account: store token revocation cutoff: %w", err)
+		}
+		return nil
 	}
 	if err := s.clerk.RevokeSessions(ctx, u.AuthSubject); err != nil {
 		return fmt.Errorf("account: revoke sessions: %w", err)
@@ -147,9 +171,20 @@ func (s *Service) RevokeSessions(ctx context.Context, userID string) error {
 	return nil
 }
 
-// target loads the user an action is for, after checking Clerk is there.
-func (s *Service) target(ctx context.Context, userID string) (User, error) {
+func (s *Service) supports(allowed func(ExternalCapabilities) bool) bool {
 	if s.clerk == nil {
+		return false
+	}
+	if r, ok := s.clerk.(CapabilityReporter); ok {
+		return allowed(r.Capabilities())
+	}
+	return true
+}
+
+// target loads the user an action is for, after checking the external backend
+// supports that action.
+func (s *Service) target(ctx context.Context, userID string, allowed func(ExternalCapabilities) bool) (User, error) {
+	if !s.supports(allowed) {
 		return User{}, ErrNotConfigured
 	}
 	u, ok, err := s.users.Get(ctx, userID)

@@ -101,11 +101,25 @@ func setupRouterWithStripe(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, 
 }
 
 // externalIdentityBackend selects the lifecycle adapter. Clerk requires its
-// Backend API key (ADR-062 Decision 8). Logto lifecycle operations remain
-// unavailable until #2077.
+// Backend API key (ADR-062 Decision 8). Logto uses its Management API for
+// session revocation when configured; deletion (#2789) and disable/restore
+// (#2790) remain unavailable.
 func externalIdentityBackend(cfg *config.Config) account.ExternalIdentity {
 	if cfg.AuthProvider == "logto" {
-		return nil
+		if !cfg.LogtoManagement.Enabled() {
+			return nil
+		}
+		oidc := cfg.EffectiveOIDC()
+		if oidc.SubjectClaim != "sub" {
+			logger.Warnf("Logto account management is off: OIDC_SUBJECT_CLAIM must be sub")
+			return nil
+		}
+		client, err := accountadapters.NewLogtoManagement(oidc.Issuer, cfg.LogtoManagement, cfg.Enx.DevMode)
+		if err != nil {
+			logger.Warnf("Logto account management is off: %v", err)
+			return nil
+		}
+		return client
 	}
 	c := cfg.Clerk
 	if c.SecretKey == "" {
@@ -408,7 +422,8 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	// serves the user's own (DELETE /api/me) and the admin's.
 	accountService := account.NewService(
 		repo.Accounts{}, repo.TrialGrants{Hash: emailHMAC.Of}, clerk,
-		nil, admins, emailHMAC, time.Now)
+		nil, admins, emailHMAC, time.Now).
+		WithTokenRevocationStore(users)
 	{
 		accountService.WithDeletionChecker(deletion.New(repo.SubscriptionOwners{}, billingstripe.NewWorkerClient(stripeClient))).
 			WithDeletionCoordinator(repo.AccountDeletions{WeChat: wechatTrials})
