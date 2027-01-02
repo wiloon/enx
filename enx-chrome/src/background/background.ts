@@ -1474,6 +1474,109 @@ export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
       explanationLanguage: assumedExplanationLanguage,
     }
   },
+  locateSentence: async (request, sender) => {
+    const tabId = senderPanelTab(sender)
+    const source = validatedSentenceSource(request.source, request.sentence)
+    const documentId = request.source?.documentId
+    const frameId = request.source?.frameId
+    const account = captureAuthenticatedAccount()
+    if (
+      tabId === undefined ||
+      tabId !== request.source?.tabId ||
+      !hasCapturedSentenceDocument(request.source) ||
+      !source ||
+      !ownsSentenceSource(source, await account.subject()) ||
+      !account.current()
+    )
+      return { success: false }
+    if (!(await canUseOwningPanel(tabId, sender)) || !account.current())
+      return { success: false }
+    try {
+      const reply = await sendToTab(
+        tabId,
+        { action: 'locateSentence', source },
+        { documentId, frameId }
+      )
+      return { success: account.current() && reply?.success === true }
+    } catch {
+      return { success: false }
+    }
+  },
+  openSentencePanel: (request, sender) => {
+    // Trigger path③ (spec §3.2): chrome.sidePanel.open() only works inside the
+    // user gesture that Chrome forwards with a content-script runtime.sendMessage,
+    // and that gesture is spent by the first `await`. Because the listener
+    // dispatches before its first `await`, firing open() synchronously here
+    // preserves the user gesture while keeping target tab and split-view identity.
+    const sentencePanelOpening = openSentencePanelForGesture(
+      sender.tab?.id,
+      sender.tab?.splitViewId
+    )
+    return handleOpenSentencePanel(
+      sender,
+      request.word || '',
+      request.sentence || request.word || '',
+      request.phrase || undefined,
+      sentencePanelOpening,
+      request.wordStates,
+      asExplanationLanguage(request.explanationLanguage),
+      request.source
+    )
+  },
+  recordReadingPosition: async request => {
+    if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
+    const { owner, positionSession: binding } = request
+    if (!owner || !binding) return { ok: false, code: 'signed-out' }
+    const delivery = capturePositionDelivery(binding)
+    // Queue receipt immediately so a concurrent page flush can wait for it.
+    // Once admitted, the binding also survives same-session Clerk refreshes.
+    let admitted = false
+    return await readingPositions.record(
+      {
+        owner,
+        positionSession: binding,
+        subject: async () => {
+          const subject = await delivery.subject()
+          admitted = subject === owner
+          return subject
+        },
+        current: () =>
+          admitted ? delivery.current() : delivery.receivedCurrent(),
+      },
+      request.bookKey,
+      request.anchor
+    )
+  },
+  openReadingPosition: async (request, sender) => {
+    if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
+    return await readingPositionHandoff.open(
+      request.bookKey,
+      request.owner,
+      sender
+    )
+  },
+  resumeReadingPosition: async (request, sender) => {
+    if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
+    return await readingPositionHandoff.resume(request.offer, sender)
+  },
+  clearReadingPositionHandoff: async (_request, sender) => {
+    if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
+    await readingPositionHandoff.clearFailed(sender)
+    return { ok: true }
+  },
+  flushReadingPositions: async request => {
+    if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
+    const binding = request.positionSession
+    if (!binding) return { ok: false, code: 'signed-out' }
+    const delivery = capturePositionDelivery(binding)
+    const result = await readingPositions.flush(binding, async () =>
+      Boolean(await delivery.subject())
+    )
+    return delivery.current() ? result : { ok: false, code: 'signed-out' }
+  },
+  reportReadingProgress: request => handleReportReadingProgress(request.delta),
+  savePage: request => handleSavePage(request.savedPage),
+  removeSavedPage: request => handleRemoveSavedPage(request.savedPageId),
 })
 
 // Handle messages from content scripts and popup. Only the type is logged:
@@ -1481,16 +1584,6 @@ export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   console.log('Background received message:', request?.type || request?.action)
   const messageType = request.type || request.action
-
-  // Trigger path③ (spec §3.2): chrome.sidePanel.open() only works inside the
-  // user gesture that Chrome forwards with a content-script runtime.sendMessage,
-  // and that gesture is spent by the first `await`. So fire open() here --
-  // synchronously, before handleAsync()'s storage writes -- rather than inside
-  // handleOpenSentencePanel. Its outcome is awaited later via this promise.
-  const sentencePanelOpening =
-    messageType === 'openSentencePanel'
-      ? openSentencePanelForGesture(sender.tab?.id, sender.tab?.splitViewId)
-      : undefined
 
   // Handle async responses
   const handleAsync = async () => {
@@ -1602,73 +1695,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'GET_POPUP_SUMMARY':
           return await handleGetPopupSummary()
 
-        case 'locateSentence': {
-          const tabId = senderPanelTab(sender)
-          const source = validatedSentenceSource(
-            request.source,
-            request.sentence
-          )
-          const { documentId, frameId } = request.source ?? {}
-          const account = captureAuthenticatedAccount()
-          if (
-            tabId === undefined ||
-            tabId !== request.source?.tabId ||
-            !hasCapturedSentenceDocument(request.source) ||
-            !source ||
-            !ownsSentenceSource(source, await account.subject()) ||
-            !account.current()
-          )
-            return { success: false }
-          if (!(await canUseOwningPanel(tabId, sender)) || !account.current())
-            return { success: false }
-          try {
-            const reply = await sendToTab(
-              tabId,
-              { action: 'locateSentence', source },
-              { documentId, frameId }
-            )
-            return { success: account.current() && reply?.success === true }
-          } catch {
-            return { success: false }
-          }
-        }
-
-        case 'openSentencePanel':
-          return await handleOpenSentencePanel(
-            sender,
-            request.word || '',
-            request.sentence || request.word || '',
-            request.phrase || undefined,
-            sentencePanelOpening,
-            request.wordStates,
-            asExplanationLanguage(request.explanationLanguage),
-            request.source
-          )
-
-        case 'recordReadingPosition': {
-          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          const { owner, positionSession: binding } = request
-          if (!owner || !binding) return { ok: false, code: 'signed-out' }
-          const delivery = capturePositionDelivery(binding)
-          // Queue receipt immediately so a concurrent page flush can wait for it.
-          // Once admitted, the binding also survives same-session Clerk refreshes.
-          let admitted = false
-          return await readingPositions.record(
-            {
-              owner,
-              positionSession: binding,
-              subject: async () => {
-                const subject = await delivery.subject()
-                admitted = subject === owner
-                return subject
-              },
-              current: () => admitted ? delivery.current() : delivery.receivedCurrent(),
-            },
-            request.bookKey,
-            request.anchor
-          )
-        }
-
         case 'getSentencePinSession': {
           if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
           // This read can be the observation that establishes the new login.
@@ -1776,31 +1802,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           // Other extension pages receive the same notice directly.
           return { success: true }
 
-        case 'openReadingPosition':
-          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositionHandoff.open(request.bookKey, request.owner, sender)
-
-        case 'resumeReadingPosition':
-          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositionHandoff.resume(request.offer, sender)
-
-        case 'clearReadingPositionHandoff':
-          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          await readingPositionHandoff.clearFailed(sender)
-          return { ok: true }
-
-        case 'flushReadingPositions': {
-          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          const binding = request.positionSession
-          if (!binding) return { ok: false, code: 'signed-out' }
-          const delivery = capturePositionDelivery(binding)
-          const result = await readingPositions.flush(binding, async () => Boolean(await delivery.subject()))
-          return delivery.current() ? result : { ok: false, code: 'signed-out' }
-        }
-
-        case 'reportReadingProgress':
-          return await handleReportReadingProgress(request.delta)
-
         case 'submitPageReport':
           return await handleSubmitPageReport(request.pageReport)
 
@@ -1809,12 +1810,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'submitArticleChoice':
           return await handleSubmitArticleChoice(request.articleChoice)
-
-        case 'savePage':
-          return await handleSavePage(request.savedPage)
-
-        case 'removeSavedPage':
-          return await handleRemoveSavedPage(request.savedPageId)
 
         case 'translateSentence':
           return await handleTranslateSentence(
