@@ -7,11 +7,7 @@ export type SavedLinkTitleValidation =
   | { kind: 'invalid'; error: string }
 
 export function countCodePoints(value: string): number {
-  let count = 0
-  for (const _ of value) {
-    count++
-  }
-  return count
+  return Array.from(value).length
 }
 
 export function validateSavedLinkTitle(

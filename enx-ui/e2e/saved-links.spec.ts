@@ -219,8 +219,12 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
       secondDeleteBox.x
     )
 
-    // 4. Delete icon: aligned with row right padding, muted at rest, destructive
-    //    on hover and keyboard focus, and clicking it never opens the link.
+    // 4. Edit and delete icons: muted at rest, delete aligned with row right
+    //    padding and destructive on hover/focus, clicking delete never opens
+    //    the link.
+    const firstEditButton = firstRow.getByRole('button', {
+      name: `Rename ${shortTitle}`,
+    })
     const firstDeleteButton = firstRow.getByRole('button', {
       name: `Delete ${shortTitle}`,
     })
@@ -233,6 +237,7 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     expect(Math.abs(rightGap - leftPadding)).toBeLessThanOrEqual(1)
 
     await page.mouse.move(0, 0)
+    await expect(firstEditButton).toHaveCSS('color', mutedColor)
     await expect(firstDeleteButton).toHaveCSS('color', mutedColor)
     expect(mutedColor).not.toBe(destructiveColor)
 
@@ -243,6 +248,8 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     await expect(firstDeleteButton).toHaveCSS('color', mutedColor)
 
     await firstLink.focus()
+    await page.keyboard.press('Tab')
+    await expect(firstEditButton).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(firstDeleteButton).toBeFocused()
     await expect(firstDeleteButton).toHaveCSS('color', destructiveColor)
@@ -256,6 +263,134 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
       `Removed ${shortTitle}`
     )
     expect(openedPopup).toBe(false)
+
+    await expectNoPageOverflow(page)
+  })
+
+  test('renames a saved link by mouse and by keyboard alone, restoring focus to the edit button', async ({
+    page,
+    signedIn,
+  }) => {
+    void signedIn
+    const initialPages = [
+      {
+        id: 'r-1',
+        url: 'https://martinfowler.com/articles/patterns-of-distributed-systems',
+        title: 'Patterns of Distributed Systems',
+        host: 'martinfowler.com',
+        createdAt: '2026-10-16T08:00:00Z',
+      },
+      {
+        id: 'r-2',
+        url: 'https://example.com/untitled',
+        title: '',
+        host: 'example.com',
+        createdAt: '2026-10-14T12:00:00Z',
+      },
+    ]
+    const patchBodies: Array<{ id: string; body: unknown }> = []
+
+    await page.route('**/api/saved-pages', (route) =>
+      route.fulfill({ json: { success: true, pages: initialPages } })
+    )
+    await page.route('**/api/saved-pages/*', async (route) => {
+      if (route.request().method() !== 'PATCH') {
+        await route.fulfill({ json: { success: true } })
+        return
+      }
+      const id = route.request().url().split('/').pop()!
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      patchBodies.push({ id, body })
+      const base = initialPages.find((p) => p.id === id)!
+      await route.fulfill({
+        json: {
+          success: true,
+          page: { ...base, title: body.title as string },
+        },
+      })
+    })
+
+    await page.goto(path)
+    const rows = page.getByRole('main').getByRole('listitem')
+    await expect(rows).toHaveCount(2)
+
+    const mutedColor = await tokenColour(page, '--muted-foreground')
+    const firstRow = rows.nth(0)
+    const firstEditButton = firstRow.getByRole('button', {
+      name: 'Rename Patterns of Distributed Systems',
+    })
+    const firstDeleteButton = firstRow.getByRole('button', {
+      name: 'Delete Patterns of Distributed Systems',
+    })
+    await expect(firstEditButton).toHaveCSS('color', mutedColor)
+    await expect(firstDeleteButton).toHaveCSS('color', mutedColor)
+
+    // Mouse: rename and save.
+    await firstEditButton.click()
+    const firstInput = firstRow.getByRole('textbox', { name: 'Link title' })
+    await expect(firstInput).toBeFocused()
+    await expect(firstInput).toHaveValue('Patterns of Distributed Systems')
+    await firstInput.fill('Distributed Systems Notes')
+    await firstRow.getByRole('button', { name: 'Save' }).click()
+
+    await expect(
+      firstRow.getByRole('link', {
+        name: /Distributed Systems Notes.*opens in a new tab/i,
+      })
+    ).toBeVisible()
+    const renamedFirstEdit = firstRow.getByRole('button', {
+      name: 'Rename Distributed Systems Notes',
+    })
+    await expect(renamedFirstEdit).toBeFocused()
+    expect(patchBodies).toEqual([
+      { id: 'r-1', body: { title: 'Distributed Systems Notes' } },
+    ])
+
+    // Mouse: cancel restores focus without sending a PATCH.
+    await renamedFirstEdit.click()
+    await firstRow
+      .getByRole('textbox', { name: 'Link title' })
+      .fill('Discarded Draft')
+    await firstRow.getByRole('button', { name: 'Cancel' }).click()
+    await expect(renamedFirstEdit).toBeFocused()
+    expect(patchBodies).toHaveLength(1)
+
+    // Keyboard alone: Escape cancels and Enter saves on an untitled link.
+    const secondRow = rows.nth(1)
+    const secondLink = secondRow.getByRole('link')
+    const secondEditButton = secondRow.getByRole('button', {
+      name: 'Rename https://example.com/untitled',
+    })
+    await secondLink.focus()
+    await page.keyboard.press('Tab')
+    await expect(secondEditButton).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    const secondInput = secondRow.getByRole('textbox', { name: 'Link title' })
+    await expect(secondInput).toBeFocused()
+    await expect(secondInput).toHaveValue('')
+    await page.keyboard.type('Temporary Draft')
+    await page.keyboard.press('Escape')
+    await expect(secondEditButton).toBeFocused()
+    expect(patchBodies).toHaveLength(1)
+
+    await page.keyboard.press('Enter')
+    await expect(secondInput).toBeFocused()
+    await page.keyboard.type('Keyboard Renamed Link')
+    await page.keyboard.press('Enter')
+
+    await expect(
+      secondRow.getByRole('link', {
+        name: /Keyboard Renamed Link.*opens in a new tab/i,
+      })
+    ).toBeVisible()
+    await expect(
+      secondRow.getByRole('button', { name: 'Rename Keyboard Renamed Link' })
+    ).toBeFocused()
+    expect(patchBodies).toEqual([
+      { id: 'r-1', body: { title: 'Distributed Systems Notes' } },
+      { id: 'r-2', body: { title: 'Keyboard Renamed Link' } },
+    ])
 
     await expectNoPageOverflow(page)
   })
