@@ -1577,6 +1577,108 @@ export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
   reportReadingProgress: request => handleReportReadingProgress(request.delta),
   savePage: request => handleSavePage(request.savedPage),
   removeSavedPage: request => handleRemoveSavedPage(request.savedPageId),
+  getSentencePinSession: async (_request, sender) => {
+    if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
+    // This read can be the observation that establishes the new login.
+    // The POST still requires the caller's initiating binding.
+    const owner = await signedInUserId()
+    const session = confirmedPositionSession
+    return owner && session?.owner === owner
+      ? { owner, binding: session.binding }
+      : null
+  },
+  listSentencePinIds: async (request, sender) => {
+    if (!pinnedSentencesEnabled() || !request.binding) return null
+    const delivery = capturePositionDelivery(request.binding)
+    const tabId = senderPanelTab(sender)
+    if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
+    const owner = await delivery.subject()
+    if (!owner) return null
+
+    const current = delivery.current
+    const result = await makeApiRequest(pinnedSentencesPath, {
+      method: 'GET', cache: 'no-store',
+    }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
+    const pins = result.data?.pins
+    if (!current() || !result.success || result.status !== 200 || !Array.isArray(pins)) return null
+    const ids = pins.map(pin => pin?.id)
+    return ids.every(isServerPinId) ? ids : null
+  },
+  pinSentence: async (request, sender) => {
+    if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
+    const delivery = capturePositionDelivery(request.binding)
+    const tabId = senderPanelTab(sender)
+    const source = validatedSentenceSource(request.source, request.sentence)
+    if (tabId === undefined || tabId !== request.source?.tabId ||
+        !hasCapturedSentenceDocument(request.source) ||
+        !source || !isServerPinId(request.requestId) ||
+        !(await canUseOwningPanel(tabId, sender))) {
+      return { ok: false, code: 'unavailable' }
+    }
+    const owner = await delivery.subject()
+    if (!owner || owner !== source.owner) return { ok: false, code: 'signed-out' }
+    // After admission the binding follows the login across a token refresh.
+    // makeApiRequest waits for session sync before sending or applying a reply.
+    const current = delivery.current
+    const result = await makeApiRequest(pinnedSentencesPath, {
+      method: 'POST',
+      body: JSON.stringify({
+        requestId: request.requestId,
+        bookKey: source.bookKey,
+        anchor: source.anchor,
+      }),
+    }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
+    if (!current() || result.fenced) return { ok: false, code: 'signed-out' }
+    const id = result.data?.id
+    if (!result.success || !isServerPinId(id)) {
+      return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
+    }
+    const { binding, occurredAt } = request
+    // The POST must replay the original capture. Only the position uses
+    // the time of the pin, so the server can order it against lookups.
+    const position = readingPositionsEnabled() && occurredAt !== undefined
+      ? readingPositions.record({
+          owner,
+          positionSession: binding,
+          current,
+          subject: () => settledPositionSubject(binding),
+        }, source.bookKey, { ...source.anchor, occurredAt }, 'immediate')
+      : undefined
+    const reader = source.readerExcerpt
+    let excerpt: true | undefined
+    if (reader && reader.binding === binding && await settledPositionSubject(binding) === owner) {
+      const { documentId, frameId } = request.source
+      const started = await sendToTab(tabId, {
+        action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
+      }, { documentId, frameId }).catch(() => false)
+      if (started === true && current()) excerpt = true
+    }
+    const written = await position
+    if (written && (!current() || (!written.ok && written.code === 'signed-out'))) {
+      return { ok: false, code: 'signed-out' }
+    }
+    return {
+      ok: true, pinId: id,
+      ...(excerpt && { excerpt }),
+      ...(written?.ok === false && { positionFailed: true }),
+    }
+  },
+  pinnedExcerptResult: async (request, sender) => {
+    if (!pinnedSentencesEnabled()) return null
+    const { tabId, documentId, frameId, binding, key, retry } = request
+    if (tabId !== senderPanelTab(sender) || !hasCapturedSentenceDocument(request) ||
+        !isServerPinId(key)) return null
+    if (!(await canUseOwningPanel(tabId, sender))) return null
+    const owner = await settledPositionSubject(binding)
+    if (!owner) return null
+    const result = await sendToTab(tabId, {
+      action: 'pinnedExcerptResult', key, binding, retry,
+    }, { documentId, frameId }).catch(() => null)
+    return result && await settledPositionSubject(binding) === owner ? result : null
+  },
+  pinnedExcerptInvalidated: () =>
+    // Other extension pages receive the same notice directly.
+    ({ success: true }),
 })
 
 // Handle messages from content scripts and popup. Only the type is logged:
@@ -1694,113 +1796,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'GET_POPUP_SUMMARY':
           return await handleGetPopupSummary()
-
-        case 'getSentencePinSession': {
-          if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
-          // This read can be the observation that establishes the new login.
-          // The POST still requires the caller's initiating binding.
-          const owner = await signedInUserId()
-          const session = confirmedPositionSession
-          return owner && session?.owner === owner
-            ? { owner, binding: session.binding }
-            : null
-        }
-
-        case 'listSentencePinIds': {
-          if (!pinnedSentencesEnabled() || !request.binding) return null
-          const delivery = capturePositionDelivery(request.binding)
-          const tabId = senderPanelTab(sender)
-          if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
-          const owner = await delivery.subject()
-          if (!owner) return null
-
-          const current = delivery.current
-          const result = await makeApiRequest(pinnedSentencesPath, {
-            method: 'GET', cache: 'no-store',
-          }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
-          const pins = result.data?.pins
-          if (!current() || !result.success || result.status !== 200 || !Array.isArray(pins)) return null
-          const ids = pins.map(pin => pin?.id)
-          return ids.every(isServerPinId) ? ids : null
-        }
-
-        case 'pinSentence': {
-          if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
-          const delivery = capturePositionDelivery(request.binding)
-          const tabId = senderPanelTab(sender)
-          const source = validatedSentenceSource(request.source, request.sentence)
-          if (tabId === undefined || tabId !== request.source?.tabId ||
-              !hasCapturedSentenceDocument(request.source) ||
-              !source || !isServerPinId(request.requestId) ||
-              !(await canUseOwningPanel(tabId, sender))) {
-            return { ok: false, code: 'unavailable' }
-          }
-          const owner = await delivery.subject()
-          if (!owner || owner !== source.owner) return { ok: false, code: 'signed-out' }
-          // After admission the binding follows the login across a token refresh.
-          // makeApiRequest waits for session sync before sending or applying a reply.
-          const current = delivery.current
-          const result = await makeApiRequest(pinnedSentencesPath, {
-            method: 'POST',
-            body: JSON.stringify({
-              requestId: request.requestId,
-              bookKey: source.bookKey,
-              anchor: source.anchor,
-            }),
-          }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
-          if (!current() || result.fenced) return { ok: false, code: 'signed-out' }
-          const id = result.data?.id
-          if (!result.success || !isServerPinId(id)) {
-            return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
-          }
-          const { binding, occurredAt } = request
-          // The POST must replay the original capture. Only the position uses
-          // the time of the pin, so the server can order it against lookups.
-          const position = readingPositionsEnabled() && occurredAt !== undefined
-            ? readingPositions.record({
-                owner,
-                positionSession: binding,
-                current,
-                subject: () => settledPositionSubject(binding),
-              }, source.bookKey, { ...source.anchor, occurredAt }, 'immediate')
-            : undefined
-          const reader = source.readerExcerpt
-          let excerpt: true | undefined
-          if (reader && reader.binding === binding && await settledPositionSubject(binding) === owner) {
-            const { documentId, frameId } = request.source
-            const started = await sendToTab(tabId, {
-              action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
-            }, { documentId, frameId }).catch(() => false)
-            if (started === true && current()) excerpt = true
-          }
-          const written = await position
-          if (written && (!current() || (!written.ok && written.code === 'signed-out'))) {
-            return { ok: false, code: 'signed-out' }
-          }
-          return {
-            ok: true, pinId: id,
-            ...(excerpt && { excerpt }),
-            ...(written?.ok === false && { positionFailed: true }),
-          }
-        }
-
-        case 'pinnedExcerptResult': {
-          if (!pinnedSentencesEnabled()) return null
-          const { tabId, documentId, frameId, binding, key, retry } = request
-          if (tabId !== senderPanelTab(sender) || !hasCapturedSentenceDocument(request) ||
-              !isServerPinId(key)) return null
-          if (!(await canUseOwningPanel(tabId, sender))) return null
-          const owner = await settledPositionSubject(binding)
-          if (!owner) return null
-          const result = await sendToTab(tabId, {
-            action: 'pinnedExcerptResult', key, binding, retry,
-          }, { documentId, frameId }).catch(() => null)
-          return result && await settledPositionSubject(binding) === owner ? result : null
-        }
-
-        case 'pinnedExcerptInvalidated':
-          // Other extension pages receive the same notice directly.
-          return { success: true }
 
         case 'submitPageReport':
           return await handleSubmitPageReport(request.pageReport)
