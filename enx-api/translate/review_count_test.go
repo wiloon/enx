@@ -8,6 +8,7 @@ import (
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
 	"enx-api/schema"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -51,25 +52,13 @@ func seedWord(t *testing.T, english string) string {
 
 func seedUserDict(t *testing.T, userID, wordID string, queryCount int, known bool) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&schema.UserDict{
-		UserId: userID, WordId: wordID, QueryCount: queryCount,
-		Known: known, CreatedAt: 1, UpdatedAt: 1,
-	}).Error; err != nil {
-		t.Fatalf("seed user_dict: %v", err)
-	}
+	schematest.SeedUserDict(t, sqlitex.DB, userID, wordID, queryCount, known)
 }
 
 // userDictRow returns the user's row for wordID; found is false when none exists.
 func userDictRow(t *testing.T, userID, wordID string) (row schema.UserDict, found bool) {
 	t.Helper()
-	var rows []schema.UserDict
-	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) == 0 {
-		return schema.UserDict{}, false
-	}
-	return rows[0], true
+	return schematest.UserDictRow(t, sqlitex.DB, userID, wordID)
 }
 
 func wordIDByEnglish(t *testing.T, english string) string {

@@ -18,6 +18,7 @@ import (
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
 	"enx-api/schema"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -106,24 +107,16 @@ func recordLookupOf(t *testing.T, userID, wordID string) wordLookupResponse {
 
 func seedReview(t *testing.T, userID, wordID string, queryCount int, known bool) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&schema.UserDict{
-		UserId: userID, WordId: wordID, QueryCount: queryCount,
-		Known: known, CreatedAt: 1, UpdatedAt: 1,
-	}).Error; err != nil {
-		t.Fatalf("seed user_dict: %v", err)
-	}
+	schematest.SeedUserDict(t, sqlitex.DB, userID, wordID, queryCount, known)
 }
 
 func reviewOf(t *testing.T, userID, wordID string) (queryCount int, known bool, found bool) {
 	t.Helper()
-	var rows []schema.UserDict
-	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) == 0 {
+	row, ok := schematest.UserDictRow(t, sqlitex.DB, userID, wordID)
+	if !ok {
 		return 0, false, false
 	}
-	return rows[0].QueryCount, rows[0].Known, true
+	return row.QueryCount, row.Known, true
 }
 
 type failingLanguages struct{}

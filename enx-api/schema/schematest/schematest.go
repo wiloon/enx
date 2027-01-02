@@ -4,7 +4,9 @@ package schematest
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -113,6 +115,79 @@ func ClockCrossingAtBegin(db *gorm.DB, before, after time.Time) (clock func() ti
 		armed.Store(true)
 	}
 	return clock, arm
+}
+
+// OpenBillingFixtures opens a migrated test database, applies the named SQL
+// fixtures from fixtureDir, and runs the billing migrations on top.
+func OpenBillingFixtures(t testing.TB, fixtureDir string, fixtures ...string) *gorm.DB {
+	t.Helper()
+	db := Open(t)
+	for _, name := range fixtures {
+		raw, err := os.ReadFile(filepath.Join(fixtureDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+				lines = append(lines, line)
+			}
+		}
+		for _, stmt := range strings.Split(strings.Join(lines, "\n"), ";") {
+			if stmt = strings.TrimSpace(stmt); stmt != "" {
+				if err := db.Exec(stmt).Error; err != nil {
+					t.Fatalf("legacy %s: %v", name, err)
+				}
+			}
+		}
+	}
+	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateCreditProvenance(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateDeletionGates(db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// SeedAccount inserts an active user row for tests.
+func SeedAccount(t testing.TB, db *gorm.DB, id, email string) {
+	t.Helper()
+	if err := db.Create(&schema.User{
+		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SeedUserDict inserts a user_dicts row for tests.
+func SeedUserDict(t testing.TB, db *gorm.DB, userID, wordID string, queryCount int, known bool) {
+	t.Helper()
+	if err := db.Create(&schema.UserDict{
+		UserId: userID, WordId: wordID, QueryCount: queryCount,
+		Known: known, CreatedAt: 1, UpdatedAt: 1,
+	}).Error; err != nil {
+		t.Fatalf("seed user_dict: %v", err)
+	}
+}
+
+// UserDictRow returns the user's user_dicts row for wordID; found is false when none exists.
+func UserDictRow(t testing.TB, db *gorm.DB, userID, wordID string) (schema.UserDict, bool) {
+	t.Helper()
+	var rows []schema.UserDict
+	if err := db.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		return schema.UserDict{}, false
+	}
+	return rows[0], true
 }
 
 // closeOnCleanup closes db's connection when the test ends.

@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"enx-api/schema"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -27,40 +26,7 @@ import (
 // newBillingDB initializes the current schema with named billing-current fixtures.
 func newBillingDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
-	previous := sqlitex.DB
-	db := sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
-	t.Cleanup(func() { raw, _ := db.DB(); _ = raw.Close(); sqlitex.DB = previous })
-	for _, name := range fixtures {
-		raw, err := os.ReadFile(filepath.Join("../../testdata/billing-current", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var lines []string
-		for _, line := range strings.Split(string(raw), "\n") {
-			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-				lines = append(lines, line)
-			}
-		}
-		for _, stmt := range strings.Split(strings.Join(lines, "\n"), ";") {
-			if stmt = strings.TrimSpace(stmt); stmt != "" {
-				if err := db.Exec(stmt).Error; err != nil {
-					t.Fatalf("legacy %s: %v", name, err)
-				}
-			}
-		}
-	}
-	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := schema.MigrateCreditProvenance(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := schema.MigrateDeletionGates(db); err != nil {
-		t.Fatal(err)
-	}
+	db := schematest.OpenBillingFixtures(t, "../../testdata/billing-current", fixtures...)
 	// The assembly's paid-invoice path reads referrals, so every rig gets the
 	// table here rather than each positive-payment test migrating it itself.
 	if err := db.AutoMigrate(&schema.Referral{}); err != nil {

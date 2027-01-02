@@ -2,12 +2,12 @@ package repo
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"enx-api/account"
 	"enx-api/schema"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -15,23 +15,12 @@ import (
 // touches nearly every table.
 func newAccountDB(t *testing.T) {
 	t.Helper()
-	prev := sqlitex.DB
-	if _, err := sqlitex.InitWithLogLevel(filepath.Join(t.TempDir(), "account.db"), "warn"); err != nil {
-		t.Fatal(err)
-	}
-	if sqlitex.DB == nil || sqlitex.DB == prev {
-		t.Fatal("sqlitex.DB was not opened")
-	}
-	t.Cleanup(func() { sqlitex.DB = prev })
+	schematest.Open(t)
 }
 
 func seedAccount(t *testing.T, id, email string) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&schema.User{
-		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
+	schematest.SeedAccount(t, sqlitex.DB, id, email)
 }
 
 func countRows(t *testing.T, table, column, id string) int64 {
