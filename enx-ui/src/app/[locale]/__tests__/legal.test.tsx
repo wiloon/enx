@@ -18,6 +18,7 @@ import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { AI_PROVIDER, CN_LEGAL, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { SITE } from '@/lib/site'
+import { AppDestinations as ChineseDestinations } from '../../../../messages/zh.json'
 
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
@@ -55,12 +56,12 @@ describe('Privacy Policy', () => {
       '「发送反馈」（Send feedback）',
       '「发送报告」（Send report）',
       '「报告问题」（Report a problem）',
-      '「已保存的页面」（Article Archive）',
+      `「${ChineseDestinations.savedPages}」（Saved Links）`,
       '「分享我的正文选择」（Share my article choices）',
     ]) {
       expect(main).toHaveTextContent(escapeRegExp(label))
     }
-    expect(main.textContent).not.toMatch(/「(Send|Report a|Saved Pages|Share)/)
+    expect(main.textContent).not.toMatch(/「(Send|Report a|Saved Links|Share)/)
   })
 
   it.each([
@@ -1036,7 +1037,7 @@ describe.each(['global', 'cn'] as const)(
       {
         locale: 'en',
         savedPages:
-          /edit or delete any saved page on the Article Archive page of .+?, and it is kept until you do/,
+          /edit or delete any saved page on the Saved Links page of .+?, and it is kept until you do/,
         rights:
           /Delete your account yourself on the Account Preferences page, or email/,
         deletion: {
@@ -1048,7 +1049,7 @@ describe.each(['global', 'cn'] as const)(
       {
         locale: 'zh',
         savedPages:
-          /的「已保存的页面」（Article Archive） 页面编辑或删除任何一个收藏，删除之前它会一直保留/,
+          /的「收藏的链接」（Saved Links） 页面编辑或删除任何一个收藏，删除之前它会一直保留/,
         rights: /在「设置」（Account Preferences）页自己注销账号，或写信到/,
         deletion: {
           global:

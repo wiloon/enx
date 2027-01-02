@@ -6,11 +6,32 @@ import { Bookmark, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { apiService } from '@/services/api'
+import { apiErrorMessage } from '@/lib/apiErrors'
 import type { SavedPage } from '@/types'
 import { AppDestinations } from '../../../../../messages/en.json'
 import PageHeader from '@/components/app/PageHeader'
 
-// Pages saved from the extension popup's "Save this page" (ADR-032): URL and
+const loadError = 'Failed to load saved links'
+
+function savedLinkError(message: string): string {
+  if (message === 'saved page not found') return 'Saved link not found'
+
+  for (const [legacy, updated] of [
+    ['Could not load saved pages.', 'Could not load saved links.'],
+    ['Could not delete the page.', 'Could not delete the link.'],
+  ] as const) {
+    // Match the legacy sentence with or without the API client's support hint.
+    if (
+      message === legacy ||
+      message === apiErrorMessage(500, { message: legacy })
+    ) {
+      return updated + message.slice(legacy.length)
+    }
+  }
+  return message
+}
+
+// Links saved from the extension popup (ADR-032): URL and
 // title only, newest first.
 export default function SavedPagesPage() {
   const queryClient = useQueryClient()
@@ -22,7 +43,7 @@ export default function SavedPagesPage() {
     queryFn: async () => {
       const resp = await apiService.listSavedPages()
       if (resp.success && resp.data) return resp.data.pages
-      throw new Error(resp.error || 'Failed to load saved pages')
+      throw new Error(savedLinkError(resp.error || loadError))
     },
   })
 
@@ -32,7 +53,7 @@ export default function SavedPagesPage() {
     const resp = await apiService.deleteSavedPage(id)
     setDeletingId(null)
     if (!resp.success) {
-      setActionError(resp.error || 'Failed to delete the page')
+      setActionError(savedLinkError(resp.error || 'Failed to delete the link'))
       return
     }
     queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
@@ -44,7 +65,7 @@ export default function SavedPagesPage() {
     <div className="mx-auto max-w-2xl space-y-4 p-6 md:p-8">
       <PageHeader
         title={AppDestinations.savedPages}
-        description="Articles you saved to come back to. Only the address and title are kept."
+        description="Links you saved to read later. We keep the link and title, not the article."
       />
 
       {isLoading && (
@@ -55,9 +76,7 @@ export default function SavedPagesPage() {
 
       {error && (
         <div className="py-8 text-center text-sm text-destructive">
-          {error instanceof Error
-            ? error.message
-            : 'Failed to load saved pages'}
+          {error instanceof Error ? error.message : loadError}
         </div>
       )}
 
@@ -67,16 +86,13 @@ export default function SavedPagesPage() {
 
       {data && data.length === 0 && (
         <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center">
-          <div className="flex size-10 items-center justify-center rounded-full bg-muted">
-            <Bookmark
-              className="size-5 text-muted-foreground"
-              aria-hidden="true"
-            />
+          <div className="flex size-10 items-center justify-center rounded-full bg-brand/10 text-brand">
+            <Bookmark className="size-5" aria-hidden="true" />
           </div>
-          <p className="mt-4 font-medium">No saved pages yet</p>
+          <p className="mt-4 font-medium">No saved links yet</p>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             On a page you want to keep, open the Catglish extension and choose
-            &ldquo;Save this page&rdquo;.
+            &ldquo;Save this link&rdquo;.
           </p>
         </div>
       )}
