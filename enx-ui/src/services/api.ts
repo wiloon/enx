@@ -901,6 +901,16 @@ export class ApiService {
     )
   }
 
+  async updateSavedPageTitle(
+    id: string,
+    title: string
+  ): Promise<ApiResponse<{ page: SavedPage }>> {
+    return this.makeRequest(`/api/saved-pages/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    })
+  }
+
   async deleteSavedPage(
     id: string
   ): Promise<ApiResponse<{ success: boolean }>> {

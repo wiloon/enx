@@ -380,3 +380,270 @@ it('shows the saved-links fallback when the list response has no data', async ()
     await screen.findByText('Failed to load saved links')
   ).toBeInTheDocument()
 })
+
+describe('renaming a saved link', () => {
+  const patchCalls = () =>
+    mockFetch.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH'
+    )
+
+  const openEditor = async (label: string) => {
+    const editButton = await screen.findByRole('button', {
+      name: `Rename ${label}`,
+    })
+    fireEvent.click(editButton)
+    return screen.getByRole('textbox', { name: 'Link title' })
+  }
+
+  it('sends only title in PATCH, trims it, preserves URL, saved date and row order, and returns focus to the edit button', async () => {
+    respond(200, { success: true, pages })
+    respond(200, {
+      success: true,
+      page: { ...pages[0], title: 'Memory and Reading' },
+    })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    expect(input).toHaveValue('Why We Forget What We Read')
+
+    fireEvent.change(input, { target: { value: '  Memory and Reading  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    const renamedLink = await screen.findByRole('link', {
+      name: /Memory and Reading.*opens in a new tab/i,
+    })
+    expect(renamedLink).toHaveAttribute('href', pages[0].url)
+    expect(renamedLink).toHaveTextContent('wiloon.com · Saved Oct 8, 2026')
+    expect(
+      screen.getAllByRole('link').map((a) => a.getAttribute('href'))
+    ).toEqual([pages[0].url, pages[1].url])
+
+    expect(patchCalls()).toHaveLength(1)
+    const [url, init] = patchCalls()[0]
+    expect(url).toBe('/api/saved-pages/p2')
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      title: 'Memory and Reading',
+    })
+
+    const editButtonAfter = screen.getByRole('button', {
+      name: 'Rename Memory and Reading',
+    })
+    expect(editButtonAfter).toHaveFocus()
+  })
+
+  it('opens an untitled link with an empty input field', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('https://example.com/untitled')
+    expect(input).toHaveValue('')
+  })
+
+  it('cancels on Cancel button or Escape, sends no request, and restores focus to the edit button', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'Unsaved Draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      screen.queryByRole('textbox', { name: 'Link title' })
+    ).not.toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(0)
+    expect(
+      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
+    ).toHaveFocus()
+
+    const inputAgain = await openEditor('Why We Forget What We Read')
+    fireEvent.change(inputAgain, { target: { value: 'Another Draft' } })
+    fireEvent.keyDown(inputAgain, { key: 'Escape' })
+
+    expect(
+      screen.queryByRole('textbox', { name: 'Link title' })
+    ).not.toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(0)
+    expect(
+      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
+    ).toHaveFocus()
+  })
+
+  it('sends no request when the trimmed title is unchanged', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, {
+      target: { value: '  Why We Forget What We Read  ' },
+    })
+    fireEvent.submit(input.closest('form')!)
+
+    expect(
+      screen.queryByRole('textbox', { name: 'Link title' })
+    ).not.toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(0)
+    expect(
+      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
+    ).toHaveFocus()
+  })
+
+  it('rejects whitespace-only input without sending a request', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/empty/i)
+    expect(input).toBeInTheDocument()
+    expect(input).toHaveValue('   ')
+    expect(patchCalls()).toHaveLength(0)
+  })
+
+  it('counts Unicode code points: allows 200 code points with an emoji and rejects 201', async () => {
+    const emoji = '😀' // 2 UTF-16 code units, 1 Unicode code point
+    const title200 = 'a'.repeat(199) + emoji
+    const title201 = 'a'.repeat(200) + emoji
+    expect(title200.length).toBe(201)
+
+    respond(200, { success: true, pages })
+    respond(200, {
+      success: true,
+      page: { ...pages[0], title: title200 },
+    })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    expect(input).not.toHaveAttribute('maxlength')
+
+    fireEvent.change(input, { target: { value: title201 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/200/)
+    expect(patchCalls()).toHaveLength(0)
+
+    fireEvent.change(input, { target: { value: title200 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(
+      await screen.findByRole('link', {
+        name: new RegExp(`${title200}.*opens in a new tab`, 'i'),
+      })
+    ).toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(1)
+    expect(
+      JSON.parse((patchCalls()[0][1] as RequestInit).body as string)
+    ).toEqual({ title: title200 })
+  })
+
+  it('keeps the draft and shows the error when PATCH fails', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    respond(200, { success: true, pages })
+    respond(500, { success: false, message: 'could not update the page' })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'New Draft Title' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(
+      await screen.findByText(`Could not update the link. ${supportHint}`)
+    ).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Link title' })).toHaveValue(
+      'New Draft Title'
+    )
+  })
+
+  it('allows one in-flight save per row, disables same-row Cancel and Delete, updates cache, and ignores an older list response', async () => {
+    const pendingPatch = deferredResponse()
+    const staleList = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch.mockReturnValueOnce(pendingPatch.promise)
+    mockFetch.mockReturnValueOnce(staleList.promise)
+
+    const { client } = renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'Confirmed Title' } })
+    const form = input.closest('form')!
+    fireEvent.submit(form)
+    // Second submit while in flight is ignored.
+    fireEvent.submit(form)
+    await waitFor(() => expect(patchCalls()).toHaveLength(1))
+
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
+    const deleteButton = screen.getByRole('button', {
+      name: 'Delete Why We Forget What We Read',
+    })
+    expect(cancelButton).toBeDisabled()
+    expect(deleteButton).toBeDisabled()
+    // Pressing Escape while saving does not cancel.
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(
+      screen.getByRole('textbox', { name: 'Link title' })
+    ).toBeInTheDocument()
+
+    // Start a list refetch while the PATCH is still in flight.
+    void client.refetchQueries({ queryKey: ['saved-pages'] })
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      pendingPatch.resolve(200, {
+        success: true,
+        page: { ...pages[0], title: 'Confirmed Title' },
+      })
+    })
+
+    expect(
+      await screen.findByRole('link', { name: /Confirmed Title/ })
+    ).toBeInTheDocument()
+
+    // Late list response from before PATCH succeeded must not overwrite the title.
+    await act(async () => {
+      staleList.resolve(200, { success: true, pages })
+    })
+
+    expect(
+      screen.getByRole('link', { name: /Confirmed Title/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /Why We Forget What We Read/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not reinsert a row already removed from the cache when PATCH settles', async () => {
+    const pendingPatch = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch.mockReturnValueOnce(pendingPatch.promise)
+
+    const { client } = renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'Confirmed Title' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(patchCalls()).toHaveLength(1))
+
+    // Simulate another delete removing p2 from the cache before PATCH resolves.
+    act(() => {
+      client.setQueryData(
+        ['saved-pages'],
+        (current: typeof pages | undefined) =>
+          current?.filter((p) => p.id !== 'p2')
+      )
+    })
+
+    await act(async () => {
+      pendingPatch.resolve(200, {
+        success: true,
+        page: { ...pages[0], title: 'Confirmed Title' },
+      })
+    })
+
+    expect(
+      screen.queryByRole('link', { name: /Confirmed Title/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /example\.com\/untitled/ })
+    ).toBeInTheDocument()
+  })
+})

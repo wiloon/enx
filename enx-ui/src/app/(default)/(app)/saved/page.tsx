@@ -1,11 +1,14 @@
 'use client'
 
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, ExternalLink, Trash2 } from 'lucide-react'
+import { Bookmark, ExternalLink, Pencil, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { apiService } from '@/services/api'
 import { apiErrorMessage } from '@/lib/apiErrors'
+import { validateSavedLinkTitle } from '@/lib/savedLinkTitle'
 import type { SavedPage } from '@/types'
 import { AppDestinations } from '../../../../../messages/en.json'
 import PageHeader from '@/components/app/PageHeader'
@@ -27,6 +30,7 @@ function savedLinkError(message: string): string {
 
   for (const [legacy, updated] of [
     ['Could not load saved pages.', 'Could not load saved links.'],
+    ['Could not update the page.', 'Could not update the link.'],
     ['Could not delete the page.', 'Could not delete the link.'],
   ] as const) {
     // Match the legacy sentence with or without the API client's support hint.
@@ -38,6 +42,192 @@ function savedLinkError(message: string): string {
     }
   }
   return message
+}
+
+interface SavedLinkRowProps {
+  page: SavedPage
+  onRemove: (id: string, label: string) => void
+  onSaved: (updated: SavedPage) => Promise<void>
+}
+
+function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
+  const [isEditing, setIsEditing] = useState(false)
+  const [draft, setDraft] = useState(page.title)
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const savingRef = useRef(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const editButtonRef = useRef<HTMLButtonElement>(null)
+  const shouldRestoreFocusRef = useRef(false)
+
+  const label = page.title || page.url
+
+  useEffect(() => {
+    if (isEditing) {
+      inputRef.current?.focus()
+    } else if (shouldRestoreFocusRef.current) {
+      shouldRestoreFocusRef.current = false
+      editButtonRef.current?.focus()
+    }
+  }, [isEditing])
+
+  const startEditing = () => {
+    setDraft(page.title)
+    setSaveError(null)
+    setIsEditing(true)
+  }
+
+  const cancelEditing = () => {
+    if (savingRef.current) return
+    shouldRestoreFocusRef.current = true
+    setSaveError(null)
+    setIsEditing(false)
+  }
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (savingRef.current) return
+
+    const result = validateSavedLinkTitle(draft, page.title)
+    if (result.kind === 'invalid') {
+      setSaveError(result.error)
+      return
+    }
+    if (result.kind === 'unchanged') {
+      shouldRestoreFocusRef.current = true
+      setSaveError(null)
+      setIsEditing(false)
+      return
+    }
+
+    savingRef.current = true
+    setIsSaving(true)
+    setSaveError(null)
+
+    try {
+      const resp = await apiService.updateSavedPageTitle(page.id, result.title)
+      if (!resp.success || !resp.data?.page) {
+        setSaveError(savedLinkError(resp.error || 'Failed to rename the link'))
+        return
+      }
+      await onSaved(resp.data.page)
+      shouldRestoreFocusRef.current = true
+      setIsEditing(false)
+    } finally {
+      savingRef.current = false
+      setIsSaving(false)
+    }
+  }
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      cancelEditing()
+    }
+  }
+
+  const metaLine = (
+    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
+      <span className="truncate">{page.host}</span>
+      <span className="shrink-0 whitespace-pre">
+        {' · Saved '}
+        {formatSavedDate(page.createdAt)}
+      </span>
+    </span>
+  )
+
+  return (
+    <li className="flex items-center justify-between gap-4 px-6 py-3 transition-colors hover:bg-muted/50">
+      {isEditing ? (
+        <form onSubmit={handleSubmit} className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <Input
+              ref={inputRef}
+              type="text"
+              aria-label="Link title"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                if (saveError) setSaveError(null)
+              }}
+              onKeyDown={handleKeyDown}
+              readOnly={isSaving}
+              aria-invalid={saveError ? true : undefined}
+              className="h-8 flex-1"
+            />
+            <Button type="submit" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving…' : 'Save'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={cancelEditing}
+            >
+              Cancel
+            </Button>
+          </div>
+          {saveError && (
+            <p role="alert" className="text-xs text-destructive">
+              {saveError}
+            </p>
+          )}
+          {metaLine}
+        </form>
+      ) : (
+        <a
+          href={page.url}
+          target="_blank"
+          rel="noreferrer"
+          className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-70"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-brand">
+            <span className="truncate underline-offset-4 group-hover:underline">
+              {label}
+            </span>
+            <ExternalLink
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </span>
+          {metaLine}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      )}
+      <div className="flex shrink-0 items-center">
+        {!isEditing && (
+          <Button
+            ref={editButtonRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Rename ${label}`}
+            title={`Rename ${label}`}
+            className="text-muted-foreground hover:text-foreground focus-visible:text-foreground"
+            onClick={startEditing}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={isSaving}
+          aria-label={`Delete ${label}`}
+          title={`Delete ${label}`}
+          className="-mr-2.5 text-muted-foreground hover:text-destructive focus-visible:text-destructive"
+          onClick={() => {
+            if (!isSaving) onRemove(page.id, label)
+          }}
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      </div>
+    </li>
+  )
 }
 
 // Links saved from the extension popup (ADR-032): URL and
@@ -71,6 +261,16 @@ export default function SavedPagesPage() {
       )
     },
   })
+
+  const handleSaved = async (updated: SavedPage) => {
+    // Cancel any in-flight list fetch started before the PATCH so its late
+    // response cannot overwrite the confirmed title; update the existing row
+    // only so a row already removed by delete is not put back.
+    await queryClient.cancelQueries({ queryKey: ['saved-pages'] })
+    queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
+      pages?.map((p) => (p.id === updated.id ? updated : p))
+    )
+  }
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['saved-pages'],
@@ -124,51 +324,14 @@ export default function SavedPagesPage() {
       {visiblePages && visiblePages.length > 0 && (
         <Card className="overflow-hidden py-0">
           <ul className="divide-y divide-border">
-            {visiblePages.map((page) => {
-              const label = page.title || page.url
-              return (
-                <li
-                  key={page.id}
-                  className="flex items-center justify-between gap-4 px-6 py-3 transition-colors hover:bg-muted/50"
-                >
-                  <a
-                    href={page.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-70"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-brand">
-                      <span className="truncate underline-offset-4 group-hover:underline">
-                        {label}
-                      </span>
-                      <ExternalLink
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </span>
-                    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
-                      <span className="truncate">{page.host}</span>
-                      <span className="shrink-0 whitespace-pre">
-                        {' · Saved '}
-                        {formatSavedDate(page.createdAt)}
-                      </span>
-                    </span>
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete ${label}`}
-                    title={`Delete ${label}`}
-                    className="-mr-2.5 text-muted-foreground hover:text-destructive focus-visible:text-destructive"
-                    onClick={() => remove(page.id, label)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                </li>
-              )
-            })}
+            {visiblePages.map((page) => (
+              <SavedLinkRow
+                key={page.id}
+                page={page}
+                onRemove={remove}
+                onSaved={handleSaved}
+              />
+            ))}
           </ul>
         </Card>
       )}
