@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // MaxTitleLength is the title limit in characters (not bytes): titles are

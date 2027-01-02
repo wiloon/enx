@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"enx-api/reader/saving"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 const retentionPeriod = saving.RetentionPeriod

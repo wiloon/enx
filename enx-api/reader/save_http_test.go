@@ -18,7 +18,7 @@ import (
 	"enx-api/reader"
 	"enx-api/reader/saving"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
