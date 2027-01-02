@@ -14,6 +14,37 @@ export const signedInRecordingAccess = {
 } as const
 
 export type Send = (request: unknown) => Promise<Record<string, unknown>>
+export type ContentMessageListener = (
+  request: unknown,
+  sender: unknown,
+  sendResponse: (r: unknown) => void
+) => unknown
+
+// Loads the real content script in an isolated module registry (the suite
+// must jest.mock('@/config/env')) and returns both its promise-based sender
+// and raw chrome.runtime.onMessage listener callback. `prepare` runs in that
+// registry before the script loads, so a suite can replace a module the
+// script constructs at import.
+export const loadContentScriptListener = async (
+  origins: Partial<SiteOrigins> = {},
+  inside?: () => Promise<void>,
+  prepare?: () => Promise<void>
+): Promise<{ send: Send; listener: ContentMessageListener }> => {
+  await jest.isolateModulesAsync(async () => {
+    await prepare?.()
+    const { config } = await import('@/config/env')
+    Object.assign(config, { rssxOrigins: [], ...origins })
+    await import('../content/content')
+    await inside?.()
+  })
+  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
+  const listener = calls[calls.length - 1][0] as ContentMessageListener
+  const send: Send = request =>
+    new Promise(resolve => {
+      listener(request, {}, resolve as (r: unknown) => void)
+    })
+  return { send, listener }
+}
 
 // Loads the real content script in an isolated module registry (the suite
 // must jest.mock('@/config/env')) and returns a sender for its message
@@ -22,24 +53,7 @@ export type Send = (request: unknown) => Promise<Record<string, unknown>>
 export const loadContentScript = async (
   origins: Partial<SiteOrigins> = {},
   inside?: () => Promise<void>
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content/content')
-    await inside?.()
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
+): Promise<Send> => (await loadContentScriptListener(origins, inside)).send
 
 // Delay the saved article choice so callers can exercise initial preparation.
 export const holdArticleChoiceRead = () => {

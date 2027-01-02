@@ -811,6 +811,38 @@ it('routes language reads, choices and preference refresh through the live selec
   await expect(get()).resolves.toMatchObject({ explanationLanguage: 'zh-Hans' })
 })
 
+it('returns undefined for a stale startup on language requests and leaves the child unchanged', async () => {
+  const harness = await readySelectedSession()
+  await harness.top({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+  await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({
+    explanationLanguage: 'en',
+    documentId: 'child',
+  })
+
+  const stale = { ...harness.startup, generation: harness.startup.generation - 1 }
+  await expect(
+    harness.sendFrame({ action: 'getCurrentExplanationLanguage', startup: stale })
+  ).resolves.toBeUndefined()
+  await expect(
+    harness.sendFrame({
+      action: 'setCurrentExplanationLanguage',
+      explanationLanguage: 'zh-Hans',
+      startup: stale,
+    })
+  ).resolves.toBeUndefined()
+  await expect(
+    harness.sendFrame({
+      action: 'refreshExplanationLanguagePreferences',
+      startup: stale,
+    })
+  ).resolves.toBeUndefined()
+
+  await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({
+    explanationLanguage: 'en',
+    documentId: 'child',
+  })
+})
+
 it('returns off on the first popup read of a lost child without waiting for its stop', async () => {
   const harness = await readySelectedSession()
   const observer = popupAction(harness, 'observe')

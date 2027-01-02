@@ -6,15 +6,24 @@ import { createStore } from 'jotai'
 import { createAccountScope } from '@/lib/accountSession'
 import { createVisitLanguage } from '@/lib/explanationLanguage'
 import {
+  EXTENSION_UPDATED_MESSAGE,
+  LOOKUP_FAILED_MESSAGE,
+} from '@/lib/extensionContext'
+import {
   createWordPopoverCallbacks,
+  SENTENCE_PANEL_HINT,
   type WordPopoverEffects,
+  type WordPopoverRequest,
 } from '@/lib/wordPopoverCallbacks'
+import type { AnonymousLookup } from '@/lib/anonymousLookup'
+import type { PageSendFailure } from '@/lib/messaging'
 import { lookupWithAi, shouldShowAiNotice } from '@/lib/aiLookup'
 import {
   aiLookupAtom,
   anonymousNoticeAtom,
   currentWordAtom,
   errorAtom,
+  errorNeedsReloadAtom,
   isTranslatingAtom,
   lookupNoticeAtom,
   sentencePanelHintAtom,
@@ -28,10 +37,10 @@ jest.mock('@/lib/aiLookup', () => ({
   acknowledgeAiNotice: jest.fn(),
 }))
 
-type Message = Record<string, unknown> & { type: string }
+type PopoverReply = BackgroundResponse | AnonymousLookup | PageSendFailure
 type Pending = {
-  message: Message
-  reply: (response: BackgroundResponse) => void
+  message: WordPopoverRequest
+  reply: (response: PopoverReply) => void
 }
 
 const dog = (extra: Partial<WordData> = {}): WordData => ({
@@ -58,15 +67,15 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
   const visitLanguage = createVisitLanguage()
   const overlay = { current: true }
   const pending: Pending[] = []
-  const sent: Message[] = []
+  const sent: WordPopoverRequest[] = []
   const wordCache: Record<string, WordData> = {}
   const changed: string[] = []
   const stamps: number[] = []
   const hidden: string[] = []
   const closed: number[] = []
   const send = jest.fn(
-    (message: Message) =>
-      new Promise<BackgroundResponse>(resolve => {
+    (message: WordPopoverRequest) =>
+      new Promise<PopoverReply>(resolve => {
         sent.push(message)
         pending.push({ message, reply: resolve })
       })
@@ -92,7 +101,11 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
   const callbacks = createWordPopoverCallbacks('dog', fx)
   // Another popover on the same page, sharing the visit language.
   const reopen = () => createWordPopoverCallbacks('dog', fx)
-  const reply = (type: string, response: BackgroundResponse, nth = 0) => {
+  const reply = (
+    type: WordPopoverRequest['type'],
+    response: PopoverReply,
+    nth = 0
+  ) => {
     const matches = pending.filter(p => p.message.type === type)
     matches[nth].reply(response)
   }
@@ -302,7 +315,7 @@ describe('anonymous word click', () => {
     h.reply('getAnonymousEntry', {
       outcome: 'found',
       ecp: dog(),
-    } as unknown as BackgroundResponse)
+    })
     await done
     expect(h.types()).toEqual(['getAnonymousEntry'])
     expect(h.store.get(currentWordAtom)).toMatchObject({ Chinese: '狗' })
@@ -318,19 +331,51 @@ describe('anonymous word click', () => {
     h.reply('getAnonymousEntry', {
       outcome: 'found',
       ecp: dog(),
-    } as unknown as BackgroundResponse)
+    })
     await done
     expect(h.store.get(currentWordAtom)).toMatchObject({ Chinese: '新词' })
     expect(h.stamps).toEqual([])
   })
 
-  it('falls back to a failure message for an unexpected reply', async () => {
+  it('falls back to the generic failure message for a page send failure', async () => {
     const h = harness(anonymous)
     const done = h.callbacks.lookUp()
-    h.reply('getAnonymousEntry', { success: false } as BackgroundResponse)
+    h.reply('getAnonymousEntry', {
+      success: false,
+      error: EXTENSION_UPDATED_MESSAGE,
+      extensionUpdated: true,
+    })
     await done
-    expect(h.store.get(errorAtom)).toBeTruthy()
+    expect(h.store.get(errorAtom)).toBe(LOOKUP_FAILED_MESSAGE)
     expect(h.stamps).toEqual([])
+  })
+})
+
+describe('page send failures', () => {
+  it('shows the reload prompt on a signed-in lookup after an extension update', async () => {
+    const h = harness()
+    const done = h.callbacks.lookUp()
+    h.reply('getOneWord', {
+      success: false,
+      error: EXTENSION_UPDATED_MESSAGE,
+      extensionUpdated: true,
+    })
+    await done
+    expect(h.store.get(errorAtom)).toBe(EXTENSION_UPDATED_MESSAGE)
+    expect(h.store.get(errorNeedsReloadAtom)).toBe(true)
+    expect(h.store.get(isTranslatingAtom)).toBe(false)
+  })
+
+  it('shows the sentence-panel hint when openSentencePanel fails to reach the background', async () => {
+    const h = harness()
+    const done = h.callbacks.openSentencePanel()
+    h.reply('openSentencePanel', {
+      success: false,
+      error: 'No response',
+    })
+    await done
+    expect(h.store.get(sentencePanelHintAtom)).toBe(SENTENCE_PANEL_HINT)
+    expect(h.closed).toEqual([])
   })
 })
 

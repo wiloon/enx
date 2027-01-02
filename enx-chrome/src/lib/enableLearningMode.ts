@@ -1,22 +1,14 @@
-import type { ArticleChoiceStatus } from '@/lib/articleChoice'
-import { failureMessage, type EnableFailureReason } from '@/lib/enableOutcome'
+import { failureMessage } from '@/lib/enableOutcome'
 import type { PageFeedbackContext } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type {
+  EnxRunMetadata,
+  EnxRunResponse,
+  PageActionResponse,
+} from '@/lib/messageTypes'
 import { sendToTab } from '@/lib/messaging'
 
-export interface EnxRunMetadata {
-  attemptId: string
-  currentness: 'current' | 'superseded'
-}
-
-// Older content scripts and injection failures may lack attempt metadata.
-export interface EnxRunResponse extends Partial<EnxRunMetadata> {
-  completed?: boolean
-  success: boolean
-  reason?: EnableFailureReason
-  error?: string
-  adapter?: string
-}
+export type { EnxRunMetadata, EnxRunResponse, PageActionResponse }
 
 const NO_RECEIVER_MESSAGE = 'Receiving end does not exist'
 
@@ -44,12 +36,6 @@ async function injectContentScript(tabId: number): Promise<void> {
     target: { tabId },
     files: requiredManifestContentScriptFiles(),
   })
-}
-
-export interface PageActionResponse extends EnxRunResponse {
-  available?: boolean
-  choice?: ArticleChoiceStatus
-  picking?: boolean
 }
 
 type PageAction = 'chooseArticle' | 'useAutomaticArticle'

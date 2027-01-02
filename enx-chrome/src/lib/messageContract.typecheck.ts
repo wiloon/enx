@@ -8,7 +8,16 @@
 // when it does not.
 
 import { createBackgroundMessageDispatcher } from '@/background/messageDispatcher'
-import { sendToBackground, sendToTab } from '@/lib/messaging'
+import {
+  createContentMessageListener,
+  type ContentMessageHandler,
+  type ContentMessageHandlers,
+} from '@/lib/contentMessageRouter'
+import {
+  sendToBackground,
+  sendToBackgroundFromPage,
+  sendToTab,
+} from '@/lib/messaging'
 
 export const undeclaredMessagesDoNotCompile = () => {
   // @ts-expect-error -- not a declared message
@@ -33,6 +42,35 @@ export const aResponseBelongsToItsRequest = () =>
     void reply.success
     return reply.access
   })
+
+export const aPageSendReplyBelongsToItsRequest = () =>
+  sendToBackgroundFromPage({ type: 'learningAccess' }).then(reply => {
+    if ('access' in reply) {
+      // @ts-expect-error -- learningAccess reply has no `autoEnable`
+      void reply.autoEnable
+      return reply.access
+    }
+    return reply.error
+  })
+
+export const contentHandlersMustMatchTheContract = (
+  handlers: ContentMessageHandlers
+) => {
+  // @ts-expect-error -- missing ContentExchanges keys fail to compile
+  createContentMessageListener({ getPageInfo: handlers.getPageInfo })
+
+  // @ts-expect-error -- wrong request type
+  const wrongRequest: ContentMessageHandler<'getPageInfo'> = (_request: { action: 'enxStop' }) => ({
+    title: '',
+    url: '',
+    isEnxEnabled: false,
+  })
+
+  // @ts-expect-error -- wrong reply type
+  const wrongReply: ContentMessageHandler<'getPageInfo'> = () => ({ success: true })
+
+  return [wrongRequest, wrongReply]
+}
 
 export const dispatcherEnforcesContractTypes = () => {
   createBackgroundMessageDispatcher({

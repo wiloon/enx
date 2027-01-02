@@ -6,8 +6,7 @@ import {
 } from '@clerk/chrome-extension'
 import { type ReactNode } from 'react'
 import { usePopupActions } from '@/lib/auth/popupActions'
-import { sendToBackground } from '@/lib/messaging'
-import { sendRuntimeMessage } from '@/lib/extensionContext'
+import { sendToBackground, sendToBackgroundFromPage } from '@/lib/messaging'
 import { AuthContext } from '@/lib/auth/context'
 import type { ClerkAuthConfig } from '@/lib/auth/config'
 import type { AuthUser } from '@/lib/auth/types'
@@ -42,7 +41,7 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     run('signOut', async () => {
       // The callback skips navigation that would reload popup.html.
       await clerk.signOut(() => {})
-      await sendRuntimeMessage({ type: 'accountSignedOut' })
+      await sendToBackgroundFromPage({ type: 'accountSignedOut' })
     })
   const value = {
     isLoaded,

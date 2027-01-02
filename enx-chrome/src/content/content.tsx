@@ -86,8 +86,9 @@ import {
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
 import {
-  answerCurrentLanguageRequest,
   createVisitLanguage,
+  currentLanguageReply,
+  setCurrentLanguageReply,
 } from '@/lib/explanationLanguage'
 import {
   phraseLookupMessage,
@@ -108,7 +109,7 @@ import {
   type ActivationDocumentScope,
   type ActivationEvidence,
 } from '@/lib/learningModeActivation'
-import type { EnxRunMetadata } from '@/lib/enableLearningMode'
+import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import { createInitialRunner } from './initialRun'
 import {
   getArticleChoiceSharing,
@@ -117,12 +118,7 @@ import {
 } from '@/config/preferences'
 import { createHoverSentenceSession } from './hoverSentenceSession'
 import { mountSentenceTranslateButton } from './sentenceTranslateButton'
-import {
-  BackgroundResponse,
-  ContentMessage,
-  PanelWordLookupMessage,
-  WordData,
-} from '../types'
+import type { WordData } from '../types'
 import { fetchPreferences, watchCachedPreferences, type PreferencesResult } from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
@@ -160,23 +156,22 @@ import {
   decideReviewListResult,
   decideReadableText,
 } from '@/lib/articleRunOutcome'
-import { sendRuntimeMessage } from '@/lib/extensionContext'
-import {
-  createReadingPositionRecorder,
-  type ReadingPositionMessage,
-} from '@/lib/readingPositionRecorder'
-import {
-  createReadingPositionResume,
-  type ReadingPositionResumeMessage,
-} from '@/lib/readingPositionResume'
+import { createReadingPositionRecorder } from '@/lib/readingPositionRecorder'
+import { createReadingPositionResume } from '@/lib/readingPositionResume'
 import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
 import { savedPageKey } from '@/lib/savedPagesStore'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { selectedDocumentStartup } from './selectedDocumentStartup'
+import {
+  createContentMessageListener,
+  type ContentMessageHandlers,
+} from '@/lib/contentMessageRouter'
 import type {
+  ContentExchanges,
   ContentRequest,
+  ContentResponseOf,
   CurrentExplanationLanguageChanged,
   ExplanationLanguageAuthorityChanged,
 } from '@/lib/messageContract'
@@ -292,13 +287,6 @@ const standDown = listenForStandDown({
   onStandDown: () => standDownOrphan(),
 })
 
-// Send message to background script
-const sendToBackground = (
-  message: ContentMessage | ReadingPositionMessage | ReadingPositionResumeMessage
-): Promise<BackgroundResponse> => {
-  return sendRuntimeMessage(message)
-}
-
 // ADR-069 Decision 1: the user's review list fills wordCache once per page;
 // every rebuild, off/on and re-enable reuses a successful load.
 const accountScope = createAccountScope()
@@ -311,17 +299,15 @@ window.addEventListener('pagehide', tomeshelfExcerpt.clear)
 
 const readLearningAccess = async (fallback: LearningAccess = 'signed-in'): Promise<LearningAccess> => {
   const current = accountScope.capture()
-  const response = (await sendToBackground({ type: 'learningAccess' })) as {
-    access?: LearningAccess
-    subject?: string
-    positionSession?: string
-  }
+  const response = await sendToBackgroundFromPage({ type: 'learningAccess' })
+  const access = 'access' in response ? response.access : undefined
   if (current()) {
     sourceOwner =
-      response?.access === 'signed-in' ? response.subject : undefined
-    positionSession = sourceOwner ? response.positionSession : undefined
+      access === 'signed-in' && 'subject' in response ? response.subject : undefined
+    positionSession =
+      sourceOwner && 'positionSession' in response ? response.positionSession : undefined
   }
-  return response?.access ?? fallback
+  return access ?? fallback
 }
 
 const captureSentenceSource = (range: Range, sentence: string) => {
@@ -354,7 +340,7 @@ const refreshExplanationLanguagePreferences = (
     if (!sameAccount() || access !== 'signed-in') return signedOutPreferences
     const result = await fetchPreferences(
       () => sameAccount() && latestLanguageRead === pending,
-      sendRuntimeMessage
+      sendToBackgroundFromPage
     )
     if (!sameAccount()) return signedOutPreferences
     if (latestLanguageRead !== pending) return latestLanguageRead
@@ -383,7 +369,7 @@ const clearAccountLanguage = () => {
   void readLearningAccess().catch(() => {})
 }
 const reviewList = createReviewList({
-  send: () => sendToBackground({ type: 'getReviewWords' }),
+  send: () => sendToBackgroundFromPage({ type: 'getReviewWords' }),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
   cache: wordCache,
   isStoodDown: () => standDown.isStoodDown(),
@@ -392,13 +378,13 @@ const reviewList = createReviewList({
 // ADR-079 Decision 4: the page's highlighted words go to the worker's
 // dictionary cache ahead of a click. A re-enable keeps what this page sent.
 const pagePrefetch = createPagePrefetch(words => {
-  void sendToBackground({ type: 'prefetchDefinitions', words })
+  void sendToBackgroundFromPage({ type: 'prefetchDefinitions', words })
 })
 
 // ADR-081/082: the sentence of each lookup or translation becomes the book's
 // reading position, through the background's one writer.
 const readingPositions = createReadingPositionRecorder({
-  send: message => sendToBackground(message),
+  send: message => sendToBackgroundFromPage(message),
   captureSession: () => {
     const owner = sourceOwner
     const binding = positionSession
@@ -456,7 +442,7 @@ window.addEventListener('pagehide', flushReadingPositions)
 
 // Counts a popover lookup on the server, without waiting (lib/queryCount.ts).
 const recordLookup: RecordLookup = wordId => {
-  void sendToBackground({ type: 'recordWordLookup', wordId })
+  void sendToBackgroundFromPage({ type: 'recordWordLookup', wordId })
 }
 
 type OverlayElement = HTMLElement & {
@@ -517,7 +503,7 @@ const mountPinHint = (): (() => void) => {
     <PinHint
       onClose={close}
       onDontShowAgain={() => {
-        void sendToBackground({ type: 'pinHintDismissed' })
+        void sendToBackgroundFromPage({ type: 'pinHintDismissed' })
         close()
       }}
     />
@@ -586,7 +572,7 @@ const revealReadingPosition = (range: Range, highlight: boolean) => {
 }
 
 const readingResume = createReadingPositionResume({
-  send: message => sendToBackground(message),
+  send: message => sendToBackgroundFromPage(message),
   view: {
     showPrompt: (preview, { jump, dismiss }, chapter) =>
       showCornerOverlay(READING_POSITION_PROMPT, () => (
@@ -621,9 +607,9 @@ const reportStatus = (status: LearningModeStatus, targetLoss?: TargetLossEvidenc
   currentStatus = status
   stampLearningMode(document, window.location, config.uiOrigins, status)
   if (window.parent !== window) return
-  void sendToBackground({ type: 'learningModeStatus', status, ...(targetLoss && { targetLoss }) }).then(
+  void sendToBackgroundFromPage({ type: 'learningModeStatus', status, ...(targetLoss && { targetLoss }) }).then(
     response => {
-      if (learningModeOwner.isCurrent(generation) && response.showPinHint) {
+      if (learningModeOwner.isCurrent(generation) && 'showPinHint' in response && response.showPinHint) {
         showPinHint()
       }
     }
@@ -773,7 +759,7 @@ const showWordPopover = async (
     store: contentScriptStore,
     isCurrentOverlay: isCurrent,
     captureAccount: accountScope.capture,
-    send: sendToBackground,
+    send: sendToBackgroundFromPage,
     wordCache,
     wordChanged,
     recordLookup,
@@ -805,7 +791,7 @@ const showWordPopover = async (
         onMarkKnown={callbacks.markKnown}
         onOpenSentencePanel={callbacks.openSentencePanel}
         onAiLookup={callbacks.aiLookup}
-        onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
+        onSignIn={() => void sendToBackgroundFromPage({ action: 'openWebSignIn' })}
         onRetryUnverified={callbacks.retryUnverified}
         onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
         anonymous={!callbacks.offersSaveControl}
@@ -1241,7 +1227,7 @@ const articleChoice = createPageArticleChoice({
     enabled: async () => (await getArticleChoiceSharing()) === true,
     adapter: () => pageAdapter(),
     send: articleChoice =>
-      sendToBackground({ type: 'submitArticleChoice', articleChoice }),
+      sendToBackgroundFromPage({ type: 'submitArticleChoice', articleChoice }),
   },
 })
 
@@ -1441,7 +1427,7 @@ const processArticleContent = async (opts: {
       endReading()
     } else {
       startArticle(articleNodes, words.length, delta => {
-        void sendToBackground({ type: 'reportReadingProgress', delta })
+        void sendToBackgroundFromPage({ type: 'reportReadingProgress', delta })
       })
     }
 
@@ -1546,7 +1532,7 @@ const hoverSession = createHoverSentenceSession({
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
   showSelectionHint: (hint, reference) => showSelectionHint(hint, reference),
   sendOpenSentencePanel: ({ sentence, wordStates, range }) =>
-    sendToBackground(
+    sendToBackgroundFromPage(
       sentenceTranslationMessage(
         sentence,
         wordStates,
@@ -1615,7 +1601,7 @@ const showAnonymousSignInOverlay = (reference: Range) => {
         onClose={() => overlay.hidePopover()}
         onMarkKnown={() => {}}
         onOpenSentencePanel={() => {}}
-        onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
+        onSignIn={() => void sendToBackgroundFromPage({ action: 'openWebSignIn' })}
       />
     </Provider>
   )
@@ -1642,7 +1628,7 @@ const triggerSelectionTranslation = async (
   }
   recordReadingPosition(reference)
   try {
-    const response = await sendToBackground(
+    const response = await sendToBackgroundFromPage(
       sentenceTranslationMessage(
         selectedText,
         sentenceWordStates(selectedText, wordCache),
@@ -1693,7 +1679,7 @@ const triggerPhraseContextLookup = async (
   if (sentenceContext?.range) recordReadingPosition(sentenceContext.range)
 
   try {
-    const response = await sendToBackground(
+    const response = await sendToBackgroundFromPage(
       phraseLookupMessage(selectedText, sentence, visitLanguage.get())
     )
 
@@ -2106,7 +2092,7 @@ const runLearningMode = (
           !readingPositionOpened &&
           learningModeOwner.isCurrent(token)
         ) {
-          await sendToBackground({ type: 'clearReadingPositionHandoff' })
+          await sendToBackgroundFromPage({ type: 'clearReadingPositionHandoff' })
         }
       }
     },
@@ -2360,31 +2346,40 @@ function clearChildAccount(firstSignIn: boolean, keepPopover = false) {
 
 type LanguageRequest = Extract<ContentRequest, { action:
   'getCurrentExplanationLanguage' | 'setCurrentExplanationLanguage' | 'refreshExplanationLanguagePreferences'
-}> & { startup?: SelectedStartup }
+}>
 
 const activeLanguageChild = () => selectedSession?.ready && selectedSession.startup.recheck().valid
   ? selectedSession
   : undefined
 
-async function answerLanguageRequest(request: LanguageRequest) {
-  if (request.startup && (activeChild?.key !== childKey(request.startup) ||
-      !learningModeOwner.isCurrent(activeChild.token))) return undefined
+const isStaleChildLanguageRequest = (startup?: SelectedStartup) =>
+  Boolean(
+    startup &&
+      (activeChild?.key !== childKey(startup) ||
+        !learningModeOwner.isCurrent(activeChild.token))
+  )
 
+async function relayLanguageRequest<Request extends LanguageRequest>(
+  request: Request,
+  retryOnAuthorityChange: boolean
+): Promise<
+  | { relayed: false }
+  | { relayed: true; reply: ContentResponseOf<Request>; documentId: string }
+> {
   for (let child = activeLanguageChild(); child; child = activeLanguageChild()) {
     const { target, startup } = child.startup.binding()
     if (!target) break
-    const forwarded = { ...request, startup }
-    const result = await child.startup.relay(target.documentId, forwarded)
-    const response = 'ok' in result && result.ok ? result.reply : undefined
-    if (request.action === 'setCurrentExplanationLanguage') return response
-    if (child !== activeLanguageChild()) continue
-    return request.action === 'getCurrentExplanationLanguage'
-      ? { ...(response as object | undefined), documentId: target.documentId }
-      : response
+    const result = await child.startup.relay(target.documentId, {
+      ...request,
+      startup,
+    })
+    const reply = (
+      'ok' in result && result.ok ? result.reply : undefined
+    ) as ContentResponseOf<Request>
+    if (retryOnAuthorityChange && child !== activeLanguageChild()) continue
+    return { relayed: true, reply, documentId: target.documentId }
   }
-  return request.action === 'refreshExplanationLanguagePreferences'
-    ? refreshExplanationLanguagePreferences()
-    : answerCurrentLanguageRequest(request, visitLanguage)
+  return { relayed: false }
 }
 
 async function startSelectedChild(startup: SelectedStartup, requireSignedIn = false) {
@@ -2423,367 +2418,389 @@ async function startSelectedChild(startup: SelectedStartup, requireSignedIn = fa
   }
 }
 
-// Listen for messages from the popup or background
-chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  console.log(
-    'Content script received message:',
-    ['locateSentence', 'beginPinnedExcerpt', 'pinnedExcerptResult'].includes(request.action)
-      ? request.action : request
-  )
-
-  switch (request.action) {
-    case 'getReadingDocument': {
-      if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) {
-        sendResponse(null)
-        break
-      }
-      const bookKey = readingPositions.bookKey()
-      const sourceUrl = savedPageKey(window.location.href)
-      sendResponse(bookKey && sourceUrl && !standDown.isStoodDown()
-        ? { bookKey, sourceUrl }
-        : null)
-      break
+const handleEnableRequest = (
+  request:
+    | ContentExchanges['activateLearningMode']['request']
+    | ContentExchanges['enxRun']['request']
+): PageActionResponse | Promise<PageActionResponse> => {
+  if (
+    request.action === 'activateLearningMode' &&
+    (window.parent !== window ||
+      standDown.isStoodDown() ||
+      !request.approval ||
+      !matchesActivationEvidence(request.approval, activationScope))
+  ) {
+    return { success: false, currentness: 'superseded' }
+  }
+  const conditional = request.action === 'enxRun' && 'grantGeneration' in request
+  const captured = request.action === 'enxRun' ? request.grantGeneration : undefined
+  if (
+    conditional &&
+    (window.parent !== window ||
+      standDown.isStoodDown() ||
+      captured === undefined ||
+      !learningModeOwner.canStart(captured))
+  ) {
+    return {
+      success: false,
+      ...captureRunAttempt(captured ?? -1, false)(),
     }
-    case 'locateSentence':
-      locateLocalSentence(request.source).then(
-        success => sendResponse({ success }),
-        () => sendResponse({ success: false })
-      )
-      return true
-    case 'beginPinnedExcerpt':
-      sendResponse(Boolean(pinnedSentencesEnabled() && !standDown.isStoodDown() &&
-        positionSession && positionSession === request.source?.binding &&
-        tomeshelfExcerpt.begin(request.source, request.key)))
-      break
-    case 'pinnedExcerptResult':
-      if (!pinnedSentencesEnabled() || standDown.isStoodDown() ||
-          !positionSession || positionSession !== request.binding) {
-        sendResponse(null)
-        break
-      }
-      tomeshelfExcerpt.result(request.key, request.retry).then(sendResponse, () => sendResponse(null))
-      return true
-    case 'dismissPagePopover':
-      hideCurrentOverlay()
-      sendResponse({ success: true })
-      break
-
-    case 'stopPronunciation':
-      handleRemoteStopPronunciation(
-        typeof request.requestId === 'string' ? request.requestId : undefined
-      )
-      sendResponse({ success: true })
-      break
-
-    // ADR-053 Decision 4: a word looked up in this tab's Side Panel. Record
-    // its new review stage and repaint, same as a lookup on the page itself.
-    // Nothing is painted while no paint window is active.
-    case 'panelWordLookup': {
-      const { word, ecp } = request as PanelWordLookupMessage
-      wordCache[wordKey(word)] = ecp
-      wordChanged(word)
-      sendResponse({ success: true })
-      break
+  }
+  articleChoice.abandon()
+  userTurnedLearningModeOff = false
+  const token =
+    conditional && captured !== undefined
+      ? captured
+      : learningModeOwner.authorize()
+  const activation = request.action === 'activateLearningMode' && request.activationId
+    ? { id: request.activationId, approval: request.approval }
+    : undefined
+  const metadata = captureRunAttempt(token, window.parent === window, activation)
+  // ADR-010 Decision 1: an adapter can match the host but declare the
+  // current page out of scope (X list/timeline pages vs a tweet detail
+  // page). Abort with the adapter's message rather than silently doing
+  // nothing.
+  const adapter = pageAdapter()
+  const topDocumentId = request.action === 'activateLearningMode'
+    ? request.selectedTopDocumentId : undefined
+  const resolve = adapter.resolveSelectedDocument
+  const binding = topDocumentId && activation
+    ? { topDocumentId, activationId: activation.id, generation: token } : undefined
+  const unsupportedReason = adapter.pageSupport?.(window.location)
+  if (unsupportedReason) {
+    return {
+      success: false,
+      reason: 'unsupported-page',
+      error: unsupportedReason,
+      ...metadata(),
     }
+  }
 
-    case 'captureGrantActivation': {
-      const generation = learningModeOwner.generation()
-      sendResponse({
-        generation:
-          window.parent === window &&
-          !standDown.isStoodDown() &&
-          learningModeOwner.canStart(generation)
-            ? generation
-            : null,
-      })
-      break
+  const run = binding
+    ? startPopupSession(binding, () => metadata().currentness === 'current', resolve)
+    : runLearningMode(reportStatus, token)
+  return run
+    .then((outcome): PageActionResponse => {
+      const receipt = metadata()
+      // A failed run used to answer success:true, so the popup showed
+      // "completed" over a page with nothing highlighted.
+      return outcome.ok
+        ? { success: true, completed: true, ...receipt }
+        : {
+            success: false,
+            reason: outcome.reason,
+            adapter: adapter.name,
+            error: failureMessage(outcome.reason),
+            ...receipt,
+          }
+    })
+    .catch((error: unknown): PageActionResponse => {
+      console.error('Error enabling ENX:', error)
+      const message =
+        typeof error === 'object' &&
+        error !== null &&
+        'message' in error &&
+        typeof error.message === 'string'
+          ? error.message
+          : undefined
+      return {
+        success: false,
+        error: message,
+        ...metadata(),
+      }
+    })
+}
+
+const contentMessageHandlers: ContentMessageHandlers = {
+  getReadingDocument: () => {
+    if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) return null
+    const bookKey = readingPositions.bookKey()
+    const sourceUrl = savedPageKey(window.location.href)
+    return bookKey && sourceUrl && !standDown.isStoodDown()
+      ? { bookKey, sourceUrl }
+      : null
+  },
+
+  locateSentence: request =>
+    locateLocalSentence(request.source).then(
+      success => ({ success }),
+      () => ({ success: false })
+    ),
+
+  beginPinnedExcerpt: request =>
+    Boolean(
+      pinnedSentencesEnabled() &&
+        !standDown.isStoodDown() &&
+        positionSession &&
+        positionSession === request.source?.binding &&
+        tomeshelfExcerpt.begin(request.source, request.key)
+    ),
+
+  pinnedExcerptResult: request => {
+    if (
+      !pinnedSentencesEnabled() ||
+      standDown.isStoodDown() ||
+      !positionSession ||
+      positionSession !== request.binding
+    ) {
+      return null
     }
+    return tomeshelfExcerpt
+      .result(request.key, request.retry)
+      .then(result => result, () => null)
+  },
 
-    case 'validateEnxRun':
-      sendResponse({
-        currentness:
-          latestAttempt?.isCurrent() &&
-          (!pendingPopupStartup || pendingPopupStartup.activationId !== latestAttempt.activationId) &&
-          (!selectedSession?.pending || selectedSession.startup.activationId !== latestAttempt.activationId) &&
-          (request.activationId != null || request.attemptId != null) &&
-          (request.activationId == null || latestAttempt.activationId === request.activationId) &&
-          (request.attemptId == null || latestAttempt.id === request.attemptId)
-            ? 'current'
-            : 'superseded',
-      })
-      break
+  dismissPagePopover: () => {
+    hideCurrentOverlay()
+    return { success: true }
+  },
 
-    case 'validateSelectedChild': {
-      const allowed = selectedSession?.pending === true && selectedSession.startup.allows(
-        request.startup, request.documentId, request.frameId
-      )
-      if (allowed && selectedSession?.relayProcessing && request.processing && currentStatus.status !== 'processing') {
-        reportStatus({ status: 'processing' })
-      }
-      sendResponse({ allowed })
-      break
+  stopPronunciation: request => {
+    handleRemoteStopPronunciation(
+      typeof request.requestId === 'string' ? request.requestId : undefined
+    )
+    return { success: true }
+  },
+
+  // ADR-053 Decision 4: a word looked up in this tab's Side Panel. Record
+  // its new review stage and repaint, same as a lookup on the page itself.
+  // Nothing is painted while no paint window is active.
+  panelWordLookup: ({ word, ecp }) => {
+    wordCache[wordKey(word)] = ecp
+    wordChanged(word)
+    return { success: true }
+  },
+
+  captureGrantActivation: () => {
+    const generation = learningModeOwner.generation()
+    return {
+      generation:
+        window.parent === window &&
+        !standDown.isStoodDown() &&
+        learningModeOwner.canStart(generation)
+          ? generation
+          : null,
     }
-    case 'cancelSelectedStartup':
-      if ((pendingPopupStartup && pendingPopupStartup.activationId === request.activationId &&
-          learningModeOwner.isCurrent(pendingPopupStartup.generation)) ||
-          (selectedSession?.pending && selectedSession.startup.activationId === request.activationId)) {
-        learningModeOwner.authorize()
-        if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
-      }
-      sendResponse({ success: true })
-      break
-    case 'startSelectedChild':
-      void startSelectedChild(request.startup, request.requireSignedIn)
-        .then(sendResponse, () => sendResponse(failed('error')))
-      return true
-    case 'cancelSelectedChild': {
-      const key = childKey(request.startup)
-      pendingChildren.delete(key)
-      if (activeChild?.key === key && learningModeOwner.isCurrent(activeChild.token)) {
-        if (request.keepPopover) {
-          clearAccountData()
-          stopForSessionLoss()
-        } else {
-          learningModeOwner.authorize()
-        }
-      }
-      sendResponse({ success: true })
-      break
-    }
-    case 'activateLearningMode':
-    case 'enxRun': {
-      if (
-        request.action === 'activateLearningMode' &&
-        (window.parent !== window ||
-          standDown.isStoodDown() ||
-          !request.approval ||
-          !matchesActivationEvidence(request.approval, activationScope))
-      ) {
-        sendResponse({ success: false, currentness: 'superseded' })
-        break
-      }
-      const conditional = request.action === 'enxRun' && 'grantGeneration' in request
-      const captured = request.grantGeneration
-      if (
-        conditional &&
-        (window.parent !== window ||
-          standDown.isStoodDown() ||
-          !learningModeOwner.canStart(captured))
-      ) {
-        sendResponse({
-          success: false,
-          ...captureRunAttempt(captured, false)(),
-        })
-        break
-      }
-      articleChoice.abandon()
-      userTurnedLearningModeOff = false
-      const token = conditional ? captured : learningModeOwner.authorize()
-      const activation = request.action === 'activateLearningMode' && request.activationId
-        ? { id: request.activationId, approval: request.approval }
-        : undefined
-      const metadata = captureRunAttempt(token, window.parent === window, activation)
-      // ADR-010 Decision 1: an adapter can match the host but declare the
-      // current page out of scope (X list/timeline pages vs a tweet detail
-      // page). Abort with the adapter's message rather than silently doing
-      // nothing.
-      const adapter = pageAdapter()
-      const topDocumentId = request.action === 'activateLearningMode'
-        ? request.selectedTopDocumentId : undefined
-      const resolve = adapter.resolveSelectedDocument
-      const binding = topDocumentId && activation
-        ? { topDocumentId, activationId: activation.id, generation: token } : undefined
-      const unsupportedReason = adapter.pageSupport?.(window.location)
-      if (unsupportedReason) {
-        sendResponse({
-          success: false,
-          reason: 'unsupported-page',
-          error: unsupportedReason,
-          ...metadata(),
-        })
-        break
-      }
+  },
 
-      const run = binding
-        ? startPopupSession(binding, () => metadata().currentness === 'current', resolve)
-        : runLearningMode(reportStatus, token)
-      run
-        .then(outcome => {
-          const receipt = metadata()
-          // A failed run used to answer success:true, so the popup showed
-          // "completed" over a page with nothing highlighted.
-          sendResponse(
-            outcome.ok
-              ? { success: true, completed: true, ...receipt }
-              : {
-                  success: false,
-                  reason: outcome.reason,
-                  adapter: adapter.name,
-                  error: failureMessage(outcome.reason),
-                  ...receipt,
-                }
-          )
-        })
-        .catch(error => {
-          console.error('Error enabling ENX:', error)
-          sendResponse({ success: false, error: error.message, ...metadata() })
-        })
-      return true // Keep message channel open for async response
-    }
+  validateEnxRun: request => ({
+    currentness:
+      latestAttempt?.isCurrent() &&
+      (!pendingPopupStartup || pendingPopupStartup.activationId !== latestAttempt.activationId) &&
+      (!selectedSession?.pending || selectedSession.startup.activationId !== latestAttempt.activationId) &&
+      (request.activationId != null || request.attemptId != null) &&
+      (request.activationId == null || latestAttempt.activationId === request.activationId) &&
+      (request.attemptId == null || latestAttempt.id === request.attemptId)
+        ? 'current'
+        : 'superseded',
+  }),
 
-    case 'enxStop': {
-      if (
-        request.approval &&
-        !matchesActivationEvidence(request.approval, activationScope)
-      ) {
-        sendResponse({ success: false })
-        break
-      }
-      articleChoice.abandon()
-      userTurnedLearningModeOff = true
+  validateSelectedChild: request => {
+    const allowed = selectedSession?.pending === true && selectedSession.startup.allows(
+      request.startup, request.documentId, request.frameId
+    )
+    if (allowed && selectedSession?.relayProcessing && request.processing && currentStatus.status !== 'processing') {
+      reportStatus({ status: 'processing' })
+    }
+    return { allowed }
+  },
+
+  cancelSelectedStartup: request => {
+    if ((pendingPopupStartup && pendingPopupStartup.activationId === request.activationId &&
+        learningModeOwner.isCurrent(pendingPopupStartup.generation)) ||
+        (selectedSession?.pending && selectedSession.startup.activationId === request.activationId)) {
       learningModeOwner.authorize()
-      // A signed-out popover outlives learning mode.
-      hideCurrentOverlay()
-      const evidence = readActivationEvidence(activationScope)
-      sendResponse(evidence ? { success: true, evidence } : { success: true })
-      break
+      if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
     }
+    return { success: true }
+  },
 
-    // #526: back from an ADR-020 sign-in. Silent like page-load auto-enable,
-    // so the outcome goes to the badge only. runWithStatus drops a
-    // superseded run's reports, so this run never clears a newer one's.
-    case 'autoEnableOnSignInReturn': {
-      if (window.parent !== window || selectedSession) {
-        sendResponse({ success: true })
-        break
+  startSelectedChild: request =>
+    startSelectedChild(request.startup, request.requireSignedIn)
+      .then(result => result, () => failed('error')),
+
+  cancelSelectedChild: request => {
+    const key = childKey(request.startup)
+    pendingChildren.delete(key)
+    if (activeChild?.key === key && learningModeOwner.isCurrent(activeChild.token)) {
+      if (request.keepPopover) {
+        clearAccountData()
+        stopForSessionLoss()
+      } else {
+        learningModeOwner.authorize()
       }
+    }
+    return { success: true }
+  },
+
+  activateLearningMode: handleEnableRequest,
+  enxRun: handleEnableRequest,
+
+  enxStop: request => {
+    if (
+      request.approval &&
+      !matchesActivationEvidence(request.approval, activationScope)
+    ) {
+      return { success: false }
+    }
+    articleChoice.abandon()
+    userTurnedLearningModeOff = true
+    learningModeOwner.authorize()
+    // A signed-out popover outlives learning mode.
+    hideCurrentOverlay()
+    const evidence = readActivationEvidence(activationScope)
+    return evidence ? { success: true, evidence } : { success: true }
+  },
+
+  // #526: back from an ADR-020 sign-in. Silent like page-load auto-enable,
+  // so the outcome goes to the badge only. runWithStatus drops a
+  // superseded run's reports, so this run never clears a newer one's.
+  autoEnableOnSignInReturn: () => {
+    if (window.parent !== window || selectedSession) {
+      return { success: true }
+    }
+    articleChoice.abandon()
+    const token = learningModeOwner.authorize()
+    void autoEnableOnSignInReturn({
+      isPageSupported,
+      enable: () =>
+        runAutoLearningMode(token, status =>
+          reportStatus(withoutErrorBadge(status))
+        ),
+      isCurrent: () => learningModeOwner.isCurrent(token),
+      disable: () => learningModeOwner.authorize(),
+      keepsWatching: isSpaPage,
+      clearStatus: () => reportStatus({ status: 'off' }),
+    })
+    return { success: true }
+  },
+
+  refreshExplanationLanguagePreferences: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    const relayed = await relayLanguageRequest(request, true)
+    return relayed.relayed
+      ? relayed.reply
+      : refreshExplanationLanguagePreferences()
+  },
+
+  getCurrentExplanationLanguage: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    const relayed = await relayLanguageRequest(request, true)
+    if (relayed.relayed) {
+      return { ...relayed.reply, documentId: relayed.documentId }
+    }
+    return currentLanguageReply(visitLanguage)
+  },
+
+  setCurrentExplanationLanguage: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    // No child to relay to: the visit-language write stays in the same turn
+    // as the startup check, so a startup admitted afterwards cannot take it.
+    // The handler stays async so the reply is delivered on a later turn.
+    const child = activeLanguageChild()
+    if (!child?.startup.binding().target) {
+      return setCurrentLanguageReply(request, visitLanguage)
+    }
+    const relayed = await relayLanguageRequest(request, false)
+    return relayed.relayed
+      ? relayed.reply
+      : setCurrentLanguageReply(request, visitLanguage)
+  },
+
+  getLearningModeStatus: () => {
+    const targetLoss = selectedSession?.startup.recheck().targetLoss
+    return { status: currentStatus, ...(targetLoss && { targetLoss }) }
+  },
+
+  chooseArticle: () => articleChoice.start(),
+  useAutomaticArticle: () => articleChoice.useAutomatic(),
+  getArticleChoice: () => articleChoice.status(),
+
+  // ADR-076: the page's half of the popup's "Send feedback" context.
+  getFeedbackContext: () => currentPageFeedbackContext(),
+
+  getPageInfo: () => ({
+    title: document.title,
+    url: window.location.href,
+    isEnxEnabled: session !== null,
+  }),
+
+  accountChanged: request => {
+    if (window.parent !== window) {
+      clearChildAccount(request.firstSignIn === true)
+      return { success: true }
+    }
+    if (request.childrenOnly) {
+      return { success: true }
+    }
+    articleChoice.abandon()
+    clearAccountData()
+    // ADR-162: signing in while anonymous learning mode is on keeps it on
+    // and re-runs under the account (review list, paint, reading tracker).
+    const resumeAfterAnonymous = session !== null && runAccess === 'anonymous'
+    hideCurrentOverlay()
+    if (request.firstSignIn && restartSelectedAfterSignIn()) {
+      return { success: true }
+    }
+    if (resumeAfterAnonymous) {
+      void runLearningMode()
+    } else {
+      learningModeOwner.authorize()
+    }
+    return { success: true }
+  },
+
+  // ADR-162: the browser's first sign-in. Only a tab reading anonymously
+  // re-runs; the others are left as they are.
+  firstSignIn: request => {
+    if (window.parent === window && !request.childrenOnly && choiceSelected) articleChoice.abandon()
+    if (window.parent !== window) {
+      clearChildAccount(true)
+    } else if (!request.childrenOnly && !restartSelectedAfterSignIn() && runAccess === 'anonymous') {
+      runAccess = 'signed-in'
       articleChoice.abandon()
-      const token = learningModeOwner.authorize()
-      void autoEnableOnSignInReturn({
-        isPageSupported,
-        enable: () =>
-          runAutoLearningMode(token, status =>
-            reportStatus(withoutErrorBadge(status))
-          ),
-        isCurrent: () => learningModeOwner.isCurrent(token),
-        disable: () => learningModeOwner.authorize(),
-        keepsWatching: isSpaPage,
-        clearStatus: () => reportStatus({ status: 'off' }),
-      })
-      sendResponse({ success: true })
-      break
-    }
-
-    case 'refreshExplanationLanguagePreferences':
-    case 'getCurrentExplanationLanguage':
-    case 'setCurrentExplanationLanguage':
-      void answerLanguageRequest(request).then(sendResponse)
-      return true
-
-    case 'getLearningModeStatus': {
-      const targetLoss = selectedSession?.startup.recheck().targetLoss
-      sendResponse({ status: currentStatus, ...(targetLoss && { targetLoss }) })
-      break
-    }
-
-    case 'chooseArticle':
-      articleChoice.start().then(sendResponse)
-      return true
-
-    case 'useAutomaticArticle':
-      articleChoice.useAutomatic().then(sendResponse)
-      return true
-
-    case 'getArticleChoice':
-      articleChoice.status().then(sendResponse)
-      return true
-
-    // ADR-076: the page's half of the popup's "Send feedback" context.
-    case 'getFeedbackContext':
-      currentPageFeedbackContext().then(sendResponse)
-      return true
-
-    case 'getPageInfo':
-      sendResponse({
-        title: document.title,
-        url: window.location.href,
-        isEnxEnabled: session !== null,
-      })
-      break
-
-    case 'accountChanged': {
-      if (window.parent !== window) {
-        clearChildAccount(request.firstSignIn === true)
-        sendResponse({ success: true })
-        break
-      }
-      if (request.childrenOnly) {
-        sendResponse({ success: true })
-        break
-      }
-      articleChoice.abandon()
-      clearAccountData()
-      // ADR-162: signing in while anonymous learning mode is on keeps it on
-      // and re-runs under the account (review list, paint, reading tracker).
-      const resumeAfterAnonymous = session !== null && runAccess === 'anonymous'
-      hideCurrentOverlay()
-      if (request.firstSignIn && restartSelectedAfterSignIn()) {
-        sendResponse({ success: true })
-        break
-      }
-      if (resumeAfterAnonymous) {
+      clearAccountLanguage()
+      if (session !== null) {
+        hideCurrentOverlay()
         void runLearningMode()
       } else {
         learningModeOwner.authorize()
       }
-      sendResponse({ success: true })
-      break
     }
+    return { success: true }
+  },
 
-    // ADR-162: the browser's first sign-in. Only a tab reading anonymously
-    // re-runs; the others are left as they are.
-    case 'firstSignIn':
-      if (window.parent === window && !request.childrenOnly && choiceSelected) articleChoice.abandon()
-      if (window.parent !== window) {
-        clearChildAccount(true)
-      } else if (!request.childrenOnly && !restartSelectedAfterSignIn() && runAccess === 'anonymous') {
-        runAccess = 'signed-in'
-        articleChoice.abandon()
-        clearAccountLanguage()
-        if (session !== null) {
-          hideCurrentOverlay()
-          void runLearningMode()
-        } else {
-          learningModeOwner.authorize()
-        }
-      }
-      sendResponse({ success: true })
-      break
-
-    // #236: the session ended. Learning mode stops, an open word popover
-    // stays and shows the signed-out state; nothing goes on the page.
-    case 'sessionExpired': {
-      articleChoice.abandon()
-      const cause: SessionLossCause =
-        request.cause === 'signed-out' ? 'signed-out' : 'expired'
-      if (window.parent !== window) {
-        clearChildAccount(false, true)
-      } else {
-        const wasEnabled = session !== null || selectedSession !== undefined
-        clearAccountData()
-        stopForSessionLoss()
-        if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
-      }
-      sendResponse({ success: true })
-      break
+  // #236: the session ended. Learning mode stops, an open word popover
+  // stays and shows the signed-out state; nothing goes on the page.
+  sessionExpired: request => {
+    articleChoice.abandon()
+    const cause: SessionLossCause =
+      request.cause === 'signed-out' ? 'signed-out' : 'expired'
+    if (window.parent !== window) {
+      clearChildAccount(false, true)
+    } else {
+      const wasEnabled = session !== null || selectedSession !== undefined
+      clearAccountData()
+      stopForSessionLoss()
+      if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
     }
+    return { success: true }
+  },
+}
 
-    default:
-      sendResponse({ success: false, error: 'Unknown action' })
-  }
-
-  return true
-})
+// Listen for messages from the popup or background
+chrome.runtime.onMessage.addListener(
+  createContentMessageListener(contentMessageHandlers, request => {
+    const action = (request as { action?: unknown } | null)?.action
+    console.log(
+      'Content script received message:',
+      typeof action === 'string' &&
+        ['locateSentence', 'beginPinnedExcerpt', 'pinnedExcerptResult'].includes(action)
+        ? action
+        : request
+    )
+  })
+)
 
 // ::highlight() rules for each review-stage bucket (ADR-011 Decision 1 /
 // E1), plus the sentence / clicked-word washes (ADR-025 / ADR-085). Starts
@@ -2822,9 +2839,10 @@ const startAutoEnable = () => {
   articleChoice.abandon()
   const token = learningModeOwner.authorize()
   return maybeAutoEnable({
-    askBackground: async () =>
-      (await sendToBackground({ type: 'shouldAutoEnable' })).autoEnable ===
-      true,
+    askBackground: async () => {
+      const response = await sendToBackgroundFromPage({ type: 'shouldAutoEnable' })
+      return 'autoEnable' in response && response.autoEnable === true
+    },
     isPageSupported,
     enable: () => runAutoLearningMode(token),
     disable: () => learningModeOwner.authorize(),

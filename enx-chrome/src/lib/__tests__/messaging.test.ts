@@ -1,4 +1,7 @@
-import { EXTENSION_UPDATED_MESSAGE } from '@/lib/extensionContext'
+import {
+  EXTENSION_UPDATED_MESSAGE,
+  LOOKUP_FAILED_MESSAGE,
+} from '@/lib/extensionContext'
 import {
   sendToBackground,
   sendToBackgroundFromPage,
@@ -121,6 +124,41 @@ describe('sendToBackgroundFromPage', () => {
       success: false,
       error: EXTENSION_UPDATED_MESSAGE,
       extensionUpdated: true,
+    })
+  })
+
+  it('never rejects: sendMessage throwing invalidated says the extension was updated', async () => {
+    const runtime = {
+      id: 'extension-id',
+      lastError: undefined,
+      sendMessage: jest.fn(() => {
+        throw new Error('Extension context invalidated.')
+      }),
+    }
+
+    await expect(
+      sendToBackgroundFromPage({ type: 'getReviewWords' }, runtime as never)
+    ).resolves.toEqual({
+      success: false,
+      error: EXTENSION_UPDATED_MESSAGE,
+      extensionUpdated: true,
+    })
+  })
+
+  it('never rejects: any other throw becomes LOOKUP_FAILED_MESSAGE', async () => {
+    const runtime = {
+      id: 'extension-id',
+      lastError: undefined,
+      sendMessage: jest.fn(() => {
+        throw new Error('boom')
+      }),
+    }
+
+    await expect(
+      sendToBackgroundFromPage({ type: 'getReviewWords' }, runtime as never)
+    ).resolves.toEqual({
+      success: false,
+      error: LOOKUP_FAILED_MESSAGE,
     })
   })
 })

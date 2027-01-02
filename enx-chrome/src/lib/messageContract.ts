@@ -7,20 +7,30 @@
 // are keyed on `type` and some on `action`; the background reads either
 // (`request.type || request.action`), the content script reads `action` only.
 //
-// Types only: this module imports no chrome.* and has no code besides the two
-// name lists, which exist so a test can compare them with the listeners.
+// Types only: this module imports no chrome.* and has no code besides the
+// background name list, which exists so a test can compare it with the
+// background listener until #1278 replaces that switch with a registry.
 
 import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
-import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
-import type { ActivationEvidence, ActivationMessage, ActivationReply, SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import type { EnableOutcome } from '@/lib/enableOutcome'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type {
+  ActivationEvidence,
+  ActivationMessage,
+  ActivationReply,
+  EnxRunMetadata,
+  PageActionResponse,
+  PreferenceChanges,
+  PreferencesResult,
+  SelectedStartup,
+  TargetLossEvidence,
+} from '@/lib/messageTypes'
 import type { PageReportPayload } from '@/lib/pageReport'
 import type {
   AccountInvalidatedMessage,
@@ -30,7 +40,6 @@ import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
 import type { WriteResult } from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
-import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
   ApiRequestResult,
@@ -601,19 +610,24 @@ export interface ContentExchanges {
   // ADR-147: the side panel reads and sets the tab's current explanation
   // language, which only the content script holds.
   refreshExplanationLanguagePreferences: Exchange<
-    ByAction<'refreshExplanationLanguagePreferences'>,
-    PreferencesResult
+    ByAction<'refreshExplanationLanguagePreferences', { startup?: SelectedStartup }>,
+    PreferencesResult | undefined
   >
   getCurrentExplanationLanguage: Exchange<
-    ByAction<'getCurrentExplanationLanguage'>,
-    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean; documentId?: string }
+    ByAction<'getCurrentExplanationLanguage', { startup?: SelectedStartup }>,
+    | {
+        explanationLanguage?: ExplanationLanguage
+        switchEnabled?: boolean
+        documentId?: string
+      }
+    | undefined
   >
   setCurrentExplanationLanguage: Exchange<
     ByAction<
       'setCurrentExplanationLanguage',
-      { explanationLanguage: ExplanationLanguage }
+      { explanationLanguage: ExplanationLanguage; startup?: SelectedStartup }
     >,
-    Acknowledged
+    Acknowledged | undefined
   >
   accountChanged: Exchange<
     ByAction<'accountChanged', { firstSignIn?: boolean; childrenOnly?: boolean }>,
@@ -752,45 +766,10 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'hello',
 ] as const satisfies readonly BackgroundMessageName[]
 
-export const CONTENT_MESSAGE_NAMES = [
-  'getReadingDocument',
-  'dismissPagePopover',
-  'stopPronunciation',
-  'locateSentence',
-  'beginPinnedExcerpt',
-  'pinnedExcerptResult',
-  'panelWordLookup',
-  'captureGrantActivation',
-  'activateLearningMode',
-  'validateSelectedChild',
-  'startSelectedChild',
-  'cancelSelectedChild',
-  'cancelSelectedStartup',
-  'enxRun',
-  'validateEnxRun',
-  'enxStop',
-  'autoEnableOnSignInReturn',
-  'getLearningModeStatus',
-  'chooseArticle',
-  'useAutomaticArticle',
-  'getArticleChoice',
-  'getFeedbackContext',
-  'getPageInfo',
-  'refreshExplanationLanguagePreferences',
-  'getCurrentExplanationLanguage',
-  'setCurrentExplanationLanguage',
-  'accountChanged',
-  'firstSignIn',
-  'sessionExpired',
-] as const satisfies readonly ContentMessageName[]
-
 type Missing<All, Listed> = Exclude<All, Listed>
 type NoneMissing<T extends never> = T
 export type BackgroundNamesAreComplete = NoneMissing<
   Missing<BackgroundMessageName, (typeof BACKGROUND_MESSAGE_NAMES)[number]>
->
-export type ContentNamesAreComplete = NoneMissing<
-  Missing<ContentMessageName, (typeof CONTENT_MESSAGE_NAMES)[number]>
 >
 
 export type AuthSessionUpdatedMessage = ByAction<

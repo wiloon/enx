@@ -6,6 +6,7 @@ import type {
   BackgroundMessageName,
   BackgroundResponseOf,
 } from '@/lib/messageContract'
+import { invokeOwnHandler, ownsMessageHandler } from '@/lib/ownMessageHandler'
 
 export type BackgroundRequestOf<Name extends BackgroundMessageName> =
   BackgroundExchanges[Name]['request']
@@ -28,8 +29,7 @@ export type BackgroundMessageRegistry<
 }
 
 export type DispatchResult =
-  | { handled: true; response: unknown }
-  | { handled: false }
+  { handled: true; response: unknown } | { handled: false }
 
 export const createBackgroundMessageDispatcher = <
   Names extends BackgroundMessageName,
@@ -37,13 +37,8 @@ export const createBackgroundMessageDispatcher = <
 >(
   registry: BackgroundMessageRegistry<Names, Sender>
 ) => {
-  const handlers = registry as Record<
-    string,
-    (request: unknown, sender: Sender) => unknown
-  >
   const has = (name: unknown): name is Names =>
-    typeof name === 'string' &&
-    Object.prototype.hasOwnProperty.call(handlers, name)
+    ownsMessageHandler(registry, name)
 
   return {
     names: Object.freeze(Object.keys(registry)) as readonly Names[],
@@ -53,11 +48,11 @@ export const createBackgroundMessageDispatcher = <
       request: unknown,
       sender: Sender
     ): DispatchResult {
-      if (!has(messageType)) return { handled: false }
-      return {
-        handled: true,
-        response: handlers[messageType](request, sender),
-      }
+      const invoked = invokeOwnHandler<
+        (request: unknown, sender: Sender) => unknown
+      >(registry, messageType, handler => handler(request, sender))
+      if (!invoked.handled) return { handled: false }
+      return { handled: true, response: invoked.result }
     },
   }
 }

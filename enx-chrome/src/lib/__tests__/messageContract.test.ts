@@ -5,14 +5,11 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { backgroundMessageDispatcher } from '@/background/background'
-import {
-  BACKGROUND_MESSAGE_NAMES,
-  CONTENT_MESSAGE_NAMES,
-} from '@/lib/messageContract'
+import { BACKGROUND_MESSAGE_NAMES } from '@/lib/messageContract'
 
-// Until the listeners are registries typed from the contract (#1278, #1279),
-// nothing but this test ties their switches to it: a `case` added to a
-// listener without a contract entry, or the reverse, fails here.
+// Until every background message is in the typed dispatcher (#1278), nothing but
+// this test ties the listener's remaining switch to the contract: a `case`
+// added without a contract entry, or the reverse, fails here.
 const handledBy = (file: string): string[] => {
   const source = readFileSync(join(__dirname, '../..', file), 'utf8')
   const start = source.indexOf('chrome.runtime.onMessage.addListener(')
@@ -31,10 +28,4 @@ it('declares every message the background listener handles, and no other', () =>
   const combined = [...registered, ...fallback]
   expect(new Set(combined).size).toBe(combined.length)
   expect(sorted(BACKGROUND_MESSAGE_NAMES)).toEqual(sorted(combined))
-})
-
-it('declares every action the content script listener handles, and no other', () => {
-  expect(sorted(CONTENT_MESSAGE_NAMES)).toEqual(
-    sorted(handledBy('content/content.tsx'))
-  )
 })

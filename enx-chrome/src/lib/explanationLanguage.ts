@@ -212,22 +212,20 @@ export const createVisitLanguage = (
 }
 
 // What the content script answers the side panel about the tab's current
-// language (ADR-147). Undefined: not a message about it.
-export const answerCurrentLanguageRequest = (
-  request: { action?: unknown; explanationLanguage?: unknown },
+// language (ADR-147).
+export const currentLanguageReply = (
   visitLanguage: VisitLanguage
-): { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean } | { success: boolean } | undefined => {
-  if (request.action === 'getCurrentExplanationLanguage') {
-    return {
-      ...explanationLanguageField(visitLanguage.get()),
-      switchEnabled: visitLanguage.switchEnabled(),
-    }
-  }
-  if (request.action === 'setCurrentExplanationLanguage') {
-    return { success: visitLanguage.set(request.explanationLanguage) }
-  }
-  return undefined
-}
+): { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean } => ({
+  ...explanationLanguageField(visitLanguage.get()),
+  switchEnabled: visitLanguage.switchEnabled(),
+})
+
+export const setCurrentLanguageReply = (
+  request: { explanationLanguage?: unknown },
+  visitLanguage: VisitLanguage
+): { success: boolean } => ({
+  success: visitLanguage.set(request.explanationLanguage),
+})
 
 // The panel's "this page only" note: the tab's current language differs from
 // the saved preference. Either one unknown: no note.

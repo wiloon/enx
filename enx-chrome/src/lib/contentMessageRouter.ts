@@ -1,0 +1,54 @@
+// Typed handler registry for the content script's chrome.runtime.onMessage
+// listener (#1279). Keyed by ContentExchanges so adding or changing an action
+// in lib/messageContract.ts is checked at compile time.
+
+import type {
+  ContentExchanges,
+  ContentMessageName,
+  ContentRequest,
+} from '@/lib/messageContract'
+import { invokeOwnHandler } from '@/lib/ownMessageHandler'
+
+export type ContentMessageHandler<Name extends ContentMessageName> = (
+  request: ContentExchanges[Name]['request']
+) =>
+  | ContentExchanges[Name]['response']
+  | Promise<ContentExchanges[Name]['response']>
+
+export type ContentMessageHandlers = {
+  [Name in ContentMessageName]: ContentMessageHandler<Name>
+}
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  value !== null &&
+  (typeof value === 'object' || typeof value === 'function') &&
+  typeof (value as { then?: unknown }).then === 'function'
+
+export const createContentMessageListener =
+  (handlers: ContentMessageHandlers, onMessage?: (request: unknown) => void) =>
+  (
+    request: unknown,
+    _sender: unknown,
+    sendResponse: (response?: unknown) => void
+  ): true => {
+    onMessage?.(request)
+    const action =
+      request !== null && typeof request === 'object'
+        ? (request as { action?: unknown }).action
+        : undefined
+    const invoked = invokeOwnHandler<(message: ContentRequest) => unknown>(
+      handlers,
+      action,
+      handler => handler(request as ContentRequest)
+    )
+    if (!invoked.handled) {
+      sendResponse({ success: false, error: 'Unknown action' })
+      return true
+    }
+    if (isPromiseLike(invoked.result)) {
+      void invoked.result.then(sendResponse)
+    } else {
+      sendResponse(invoked.result)
+    }
+    return true
+  }
