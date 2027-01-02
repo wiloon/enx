@@ -171,7 +171,7 @@ func TestClaimSendsOneWelcomeEmail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resend := newFakeResend(t)
 			e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
-			if err := e.db.Model(&sqlitex.BetaProgram{}).Where("1 = 1").Update("join_credits_expiry_days", tc.days).Error; err != nil {
+			if err := e.db.Model(&schema.BetaProgram{}).Where("1 = 1").Update("join_credits_expiry_days", tc.days).Error; err != nil {
 				t.Fatal(err)
 			}
 
@@ -204,7 +204,7 @@ func TestClaimSendsOneWelcomeEmail(t *testing.T) {
 				t.Errorf("email must not contain %q:\n%s", tc.absent, text)
 			}
 			var n int64
-			e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n)
+			e.db.Model(&schema.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n)
 			if n != 1 {
 				t.Errorf("GRANT_BETA rows = %d", n)
 			}
@@ -239,7 +239,7 @@ func TestRepeatedAndRefusedClaimsSendNothingMore(t *testing.T) {
 	checkClaim("tok", 200)
 	checkClaim("tok", 409)
 	checkClaim("nope", 404)
-	var program sqlitex.BetaProgram
+	var program schema.BetaProgram
 	if err := e.db.First(&program).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func assertWelcomeCounts(t *testing.T, e env, events, grants int64) {
 	if err := e.db.Table("welcome_deliveries").Count(&n).Error; err != nil || n != events {
 		t.Fatalf("welcome events = %d, want %d (err: %v)", n, events, err)
 	}
-	if err := e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n).Error; err != nil || n != grants {
+	if err := e.db.Model(&schema.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n).Error; err != nil || n != grants {
 		t.Fatalf("GRANT_BETA rows = %d, want %d (err: %v)", n, grants, err)
 	}
 }
@@ -328,11 +328,11 @@ func TestFailingSendKeepsTheClaimAndLogsOneError(t *testing.T) {
 			if code != 200 || body["success"] != true {
 				t.Fatalf("claim = %d %v", code, body)
 			}
-			var links []sqlitex.BetaInviteLink
+			var links []schema.BetaInviteLink
 			e.db.Find(&links)
 			var members, grants int64
-			e.db.Model(&sqlitex.BetaMembership{}).Count(&members)
-			e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&grants)
+			e.db.Model(&schema.BetaMembership{}).Count(&members)
+			e.db.Model(&schema.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&grants)
 			if links[0].ClaimCount != 1 || members != 1 || grants != 1 {
 				t.Errorf("claim_count/members/grants = %d/%d/%d", links[0].ClaimCount, members, grants)
 			}
@@ -372,7 +372,7 @@ func TestDisabledWelcomeEmailMakesNoRequest(t *testing.T) {
 			}
 			db := reopenWelcomeDB(t, e.db)
 			var members int64
-			if err := db.Model(&sqlitex.BetaMembership{}).Count(&members).Error; err != nil || members != 1 {
+			if err := db.Model(&schema.BetaMembership{}).Count(&members).Error; err != nil || members != 1 {
 				t.Fatalf("committed memberships = %d, want 1 (err: %v)", members, err)
 			}
 			mailer := adapters.NewWelcomeMailer(db, email.NewSenderAt(resendCfg(), resend.URL), enabled(link), baseURL, time.Now)
@@ -511,7 +511,7 @@ func TestAccountDeletionPurgesQueuedWelcome(t *testing.T) {
 		t.Run(fmt.Sprintf("coordinated=%t", coordinated), func(t *testing.T) {
 			resend := newFakeResend(t)
 			e := claimPendingWelcome(t, resend)
-			if err := sqlitex.InitializeBillingSchema(e.db); err != nil {
+			if err := schema.InitializeBillingSchema(e.db); err != nil {
 				t.Fatal(err)
 			}
 			now := func() time.Time { return at }

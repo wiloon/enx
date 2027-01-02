@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"enx-api/beta/adapters"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 func TestMembershipQueries(t *testing.T) {

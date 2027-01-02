@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -48,21 +49,21 @@ func newBillingDB(t *testing.T, fixtures ...string) *gorm.DB {
 			}
 		}
 	}
-	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
+	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateWebhookReceipts(db); err != nil {
+	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateCreditProvenance(db); err != nil {
+	if _, err := schema.MigrateCreditProvenance(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateDeletionGates(db); err != nil {
+	if _, err := schema.MigrateDeletionGates(db); err != nil {
 		t.Fatal(err)
 	}
 	// The assembly's paid-invoice path reads referrals, so every rig gets the
 	// table here rather than each positive-payment test migrating it itself.
-	if err := db.AutoMigrate(&sqlitex.Referral{}); err != nil {
+	if err := db.AutoMigrate(&schema.Referral{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

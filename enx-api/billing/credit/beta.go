@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

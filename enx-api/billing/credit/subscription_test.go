@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	sqlitex "enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
