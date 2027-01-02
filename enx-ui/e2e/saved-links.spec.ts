@@ -1,4 +1,3 @@
-import type { Locator } from '@playwright/test'
 import { expect, skipWithoutLogin, test } from './fixtures'
 import { expectNoPageOverflow, renderedLines } from './layout'
 import { tokenColour } from './theme'
@@ -12,11 +11,6 @@ test.use({
   timezoneId: 'America/Los_Angeles',
   viewport: { width: 1280, height: 900 },
 })
-
-const expectColor = (locator: Locator, expected: string) =>
-  expect
-    .poll(() => locator.evaluate((el) => getComputedStyle(el).color))
-    .toBe(expected)
 
 test.describe('saved links desktop', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
@@ -44,7 +38,9 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     const shortUrl = 'https://www.infoq.com/articles/saved-link-demo'
     const longTitle =
       'Designing Resilient Distributed Systems Across Multiple Regions With Graceful Degradation and Clear Observability Signals'
-    const longUrl = 'https://example.com/articles/resilient-distributed-systems'
+    const longHost =
+      'very-long-subdomain.deeply-nested-department.internal-documentation-portal.enterprise-example-organization-with-a-very-long-hostname.com'
+    const longUrl = `https://${longHost}/articles/resilient-distributed-systems`
 
     await page.route('**/api/saved-pages', (route) =>
       route.fulfill({
@@ -63,7 +59,7 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
               id: 'p-2',
               url: longUrl,
               title: longTitle,
-              host: 'example.com',
+              host: longHost,
               createdAt: '2026-10-14T12:00:00Z',
             },
           ],
@@ -105,7 +101,7 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     // 2. Link title uses brand colour, and hover / pressed / focus-visible give
     //    visible feedback, while clicking opens the saved URL in a new tab.
     const firstTitleText = firstLink.getByText(shortTitle)
-    await expectColor(firstTitleText, brandColor)
+    await expect(firstTitleText).toHaveCSS('color', brandColor)
 
     const rowBgAtRest = await firstRow.evaluate(
       (el) => getComputedStyle(el).backgroundColor
@@ -145,6 +141,24 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
       .poll(() => firstLink.evaluate((el) => getComputedStyle(el).boxShadow))
       .not.toBe('none')
 
+    // Forced-colors mode suppresses box-shadow, so keyboard focus must still
+    // render a visible outline.
+    await page.emulateMedia({ forcedColors: 'active' })
+    await firstLink.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(firstLink).toBeFocused()
+    const forcedFocusOutline = await firstLink.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+      }
+    })
+    expect(forcedFocusOutline.outlineStyle).not.toBe('none')
+    expect(forcedFocusOutline.outlineWidth).toBeGreaterThan(0)
+    await page.emulateMedia({ forcedColors: 'none' })
+
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
       firstLink.click(),
@@ -152,12 +166,17 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     await expect(popup).toHaveURL(shortUrl)
     await popup.close()
 
-    // 3. Long title truncates to one line while keeping the ExternalLink icon visible.
+    // 3. Long title truncates with ellipsis to one line while keeping the
+    //    ExternalLink icon visible, and a long hostname truncates without
+    //    hiding the Saved date suffix.
     const secondRow = rows.nth(1)
     const secondLink = secondRow.getByRole('link', {
       name: new RegExp(`${longTitle}.*opens in a new tab`, 'i'),
     })
     const longTitleText = secondLink.getByText(longTitle)
+    await expect(longTitleText).toHaveCSS('text-overflow', 'ellipsis')
+    await expect(longTitleText).toHaveCSS('overflow', 'hidden')
+    await expect(longTitleText).toHaveCSS('white-space', 'nowrap')
     const truncation = await longTitleText.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,
@@ -178,6 +197,28 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
       secondDeleteBox.x
     )
 
+    const longHostText = secondLink.getByText(longHost, { exact: true })
+    await expect(longHostText).toHaveCSS('text-overflow', 'ellipsis')
+    await expect(longHostText).toHaveCSS('overflow', 'hidden')
+    await expect(longHostText).toHaveCSS('white-space', 'nowrap')
+    const hostTruncation = await longHostText.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }))
+    expect(hostTruncation.scrollWidth).toBeGreaterThan(
+      hostTruncation.clientWidth
+    )
+    expect(await longHostText.evaluate(renderedLines, false)).toBe(1)
+
+    const savedDateSuffix = secondLink.getByText('· Saved Oct 14, 2026')
+    await expect(savedDateSuffix).toBeVisible()
+    const savedDateBox = (await savedDateSuffix.boundingBox())!
+    expect(savedDateBox.width).toBeGreaterThan(0)
+    expect(savedDateBox.height).toBeGreaterThan(0)
+    expect(savedDateBox.x + savedDateBox.width).toBeLessThanOrEqual(
+      secondDeleteBox.x
+    )
+
     // 4. Delete icon: aligned with row right padding, muted at rest, destructive
     //    on hover and keyboard focus, and clicking it never opens the link.
     const firstDeleteButton = firstRow.getByRole('button', {
@@ -192,19 +233,19 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
     expect(Math.abs(rightGap - leftPadding)).toBeLessThanOrEqual(1)
 
     await page.mouse.move(0, 0)
-    await expectColor(firstDeleteButton, mutedColor)
+    await expect(firstDeleteButton).toHaveCSS('color', mutedColor)
     expect(mutedColor).not.toBe(destructiveColor)
 
     await firstDeleteButton.hover()
-    await expectColor(firstDeleteButton, destructiveColor)
+    await expect(firstDeleteButton).toHaveCSS('color', destructiveColor)
 
     await page.mouse.move(0, 0)
-    await expectColor(firstDeleteButton, mutedColor)
+    await expect(firstDeleteButton).toHaveCSS('color', mutedColor)
 
     await firstLink.focus()
     await page.keyboard.press('Tab')
     await expect(firstDeleteButton).toBeFocused()
-    await expectColor(firstDeleteButton, destructiveColor)
+    await expect(firstDeleteButton).toHaveCSS('color', destructiveColor)
 
     let openedPopup = false
     page.on('popup', () => {

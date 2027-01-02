@@ -135,7 +135,7 @@ export default function SavedPagesPage() {
                     href={page.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-70"
+                    className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-70"
                   >
                     <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-brand">
                       <span className="truncate underline-offset-4 group-hover:underline">
@@ -146,8 +146,12 @@ export default function SavedPagesPage() {
                         aria-hidden="true"
                       />
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {page.host} · Saved {formatSavedDate(page.createdAt)}
+                    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
+                      <span className="truncate">{page.host}</span>
+                      <span className="shrink-0 whitespace-pre">
+                        {' · Saved '}
+                        {formatSavedDate(page.createdAt)}
+                      </span>
                     </span>
                     <span className="sr-only"> (opens in a new tab)</span>
                   </a>
