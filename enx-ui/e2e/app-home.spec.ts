@@ -202,7 +202,14 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     })
   }
 
-  test('hands off a returning-user Home lookup once and ignores reload, Back, Forward and blank submits', async ({
+  async function submitFromHome(page: Page, word: string) {
+    const homeInput = page.getByLabel('Look up a word')
+    await homeInput.fill(word)
+    await homeInput.press('Enter')
+    await page.waitForURL(`**/lookup?word=${encodeURIComponent(word)}`)
+  }
+
+  test('hands off a returning-user Home lookup once and ignores Back, Forward and blank submits', async ({
     page,
   }) => {
     const api = await stubWordLookupApi(page, homeLookupWord)
@@ -225,22 +232,67 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     expect(api.counts()).toEqual({ lookupCalls: 0, recordCalls: 0 })
 
     // Submitting a word hands off to /lookup and reads + records once.
-    await homeInput.fill('scratchpad')
-    await homeInput.press('Enter')
-    await page.waitForURL('**/lookup?word=scratchpad')
+    await submitFromHome(page, 'scratchpad')
     await expectHomeWordLookedUpOnce(page, api)
 
-    // Reload prefills without reading or recording again.
-    await page.reload()
-    await expectPrefilledWithoutNewLookup(page, api, 1)
-
-    // Back to Home and Forward to /lookup also send neither request.
+    // Back to Home and Forward to /lookup immediately in client-side history send neither request.
     await page.goBack()
     await page.waitForURL(/\/app$/)
     await expect(page.getByLabel('Look up a word')).toBeVisible()
     await page.goForward()
     await page.waitForURL('**/lookup?word=scratchpad')
     await expectPrefilledWithoutNewLookup(page, api, 1)
+  })
+
+  test('does not replay a Home lookup on reload', async ({ page }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+    await openHome(page, 312, false, true)
+
+    await submitFromHome(page, 'scratchpad')
+    await expectHomeWordLookedUpOnce(page, api)
+
+    await page.reload()
+    await expectPrefilledWithoutNewLookup(page, api, 1)
+  })
+
+  test('ignores a leftover handoff when Home navigation is interrupted before opening /lookup?word=... directly', async ({
+    page,
+  }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+    await openHome(page, 312, false, true)
+
+    let releaseInterruptedNav: (() => void) | undefined
+    const pendingNav = new Promise<void>((resolve) => {
+      releaseInterruptedNav = resolve
+    })
+    await page.route('**/lookup?*', async (route) => {
+      if (route.request().url().includes('handoff=')) {
+        await pendingNav
+        await route.abort().catch(() => {})
+        return
+      }
+      await route.continue()
+    })
+
+    try {
+      const homeInput = page.getByLabel('Look up a word')
+      await homeInput.fill('scratchpad')
+      await homeInput.press('Enter')
+      await expect
+        .poll(() =>
+          page.evaluate(() => sessionStorage.getItem('enx-lookup-handoff'))
+        )
+        .not.toBeNull()
+      expect(api.counts()).toEqual({ lookupCalls: 0, recordCalls: 0 })
+
+      // Opening the direct URL interrupts the pending Home navigation while the
+      // stashed handoff is still in sessionStorage.
+      await page.goto('/lookup?word=scratchpad')
+      await expectPrefilledWithoutNewLookup(page, api, 0)
+    } finally {
+      releaseInterruptedNav?.()
+      await page.unroute('**/lookup?*')
+    }
   })
 
   test('prefills a direct /lookup?word=... URL without reading or recording until submit', async ({
