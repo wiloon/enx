@@ -608,7 +608,9 @@ it('isolates a populated cache and late dismissal write on account switch', asyn
 
 describe('header word lookup', () => {
   it('shows the lookup input on a returning user header and hands off on submit without a solid brand button', async () => {
-    mockOverview.mockResolvedValue(overview({ vocab: { total: 12, mastered: 2 } }))
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 12, mastered: 2 } })
+    )
     renderPage()
 
     const input = await screen.findByLabelText('Look up a word')
@@ -625,7 +627,9 @@ describe('header word lookup', () => {
   })
 
   it('ignores blank and whitespace-only submissions and stays on Home', async () => {
-    mockOverview.mockResolvedValue(overview({ vocab: { total: 5, mastered: 0 } }))
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
     renderPage()
 
     const input = await screen.findByLabelText('Look up a word')
@@ -640,7 +644,9 @@ describe('header word lookup', () => {
   })
 
   it('keeps the new-user header without a lookup input', async () => {
-    mockOverview.mockResolvedValue(overview({ vocab: { total: 0, mastered: 0 } }))
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 0, mastered: 0 } })
+    )
     renderPage()
 
     await screen.findByText(CARD_HEADING)
