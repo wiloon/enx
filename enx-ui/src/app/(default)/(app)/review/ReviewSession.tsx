@@ -14,6 +14,7 @@ import {
   type ReviewRating,
   type ReviewSession as Session,
 } from '@/lib/review'
+import { cn } from '@/lib/utils'
 import { apiService } from '@/services/api'
 
 type ActiveSession = { session: Session; index: number; revealed: boolean }
@@ -141,7 +142,11 @@ function Review() {
                       ref={rating === 'again' ? focusTarget : undefined}
                       variant={rating === 'good' ? 'brand' : 'outline'}
                       aria-disabled={submission === 'sending'}
-                      className="focus-visible:ring-brand aria-disabled:opacity-50"
+                      className={cn(
+                        'focus-visible:ring-brand aria-disabled:opacity-50',
+                        rating === 'good' &&
+                          'focus-visible:ring-offset-2 focus-visible:ring-offset-background'
+                      )}
                       onClick={() => void answer(rating)}
                     >
                       {t(rating)}

@@ -98,4 +98,25 @@ test.describe('Review', { tag: '@signed-in' }, () => {
     await expect(page).toHaveURL('/lookup')
     await expect(html).toHaveAttribute('lang', 'en')
   })
+
+  test('separates the keyboard focus ring from the Good button fill', async ({
+    page,
+  }) => {
+    await page.goto('/review')
+    await page
+      .getByRole('button', { name: 'Show definition for harbor' })
+      .press('Enter')
+    await expect(
+      page.getByRole('button', { name: 'Again', exact: true })
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+
+    const good = page.getByRole('button', { name: 'Good', exact: true })
+    await expect(good).toBeFocused()
+    await expect(good).toHaveCSS(
+      'box-shadow',
+      /0px 0px 0px 2px, .*0px 0px 0px 5px/
+    )
+  })
 })
