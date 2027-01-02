@@ -4,7 +4,6 @@ package schematest
 import (
 	"context"
 	"database/sql"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"enx-api/schema"
+	"enx-api/schema/sqlitefixture"
 	"enx-api/utils/sqlitex"
 
 	"github.com/glebarez/sqlite"
@@ -119,27 +119,24 @@ func ClockCrossingAtBegin(db *gorm.DB, before, after time.Time) (clock func() ti
 
 // OpenBillingFixtures opens a migrated test database, applies the named SQL
 // fixtures from fixtureDir, and runs the billing migrations on top.
-func OpenBillingFixtures(t testing.TB, fixtureDir string, fixtures ...string) *gorm.DB {
+func OpenBillingFixtures(t *testing.T, fixtureDir string, fixtures ...string) *gorm.DB {
 	t.Helper()
 	db := Open(t)
 	for _, name := range fixtures {
-		raw, err := os.ReadFile(filepath.Join(fixtureDir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw := sqlitefixture.SQLFile(t, filepath.Join(fixtureDir, name))
 		var lines []string
-		for _, line := range strings.Split(string(raw), "\n") {
+		for _, line := range strings.Split(raw, "\n") {
 			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
 				lines = append(lines, line)
 			}
 		}
+		var stmts []string
 		for _, stmt := range strings.Split(strings.Join(lines, "\n"), ";") {
 			if stmt = strings.TrimSpace(stmt); stmt != "" {
-				if err := db.Exec(stmt).Error; err != nil {
-					t.Fatalf("legacy %s: %v", name, err)
-				}
+				stmts = append(stmts, stmt)
 			}
 		}
+		sqlitefixture.Exec(t, db, stmts...)
 	}
 	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
