@@ -238,12 +238,12 @@ func TestLogtoManagementFailures(t *testing.T) {
 	})
 
 	for name, hdr := range map[string]http.Header{
-		"Age":             {"Age": {"5"}},
-		"Via":             {"Via": {"1.1 proxy"}},
-		"X-Cache HIT":     {"X-Cache": {"HIT from edge"}},
-		"CF-Cache HIT":    {"CF-Cache-Status": {"HIT"}},
-		"Cache-Status":    {"Cache-Status": {"cdn; hit"}},
-		"Warning 110":     {"Warning": {`110 - "Response is Stale"`}},
+		"Age":          {"Age": {"5"}},
+		"Via":          {"Via": {"1.1 proxy"}},
+		"X-Cache HIT":  {"X-Cache": {"HIT from edge"}},
+		"CF-Cache HIT": {"CF-Cache-Status": {"HIT"}},
+		"Cache-Status": {"Cache-Status": {"cdn; hit"}},
+		"Warning 110":  {"Warning": {`110 - "Response is Stale"`}},
 	} {
 		t.Run("cached_or_proxied/"+name, func(t *testing.T) {
 			f := &fakeLogtoMgmtServer{lastHeaders: hdr}
